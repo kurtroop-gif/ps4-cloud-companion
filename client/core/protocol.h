@@ -28,6 +28,7 @@ typedef struct {
 typedef struct {
     uint64_t id;
     uint64_t save_id;
+    char title_id[10];
     char slot[32];
     char account_id[17];
 } RestoreJob;

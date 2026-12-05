@@ -316,6 +316,10 @@ int protocol_parse_restore(const char *json, RestoreJob *job)
         || get_uint(&object, "save_id", &job->save_id)
         || get_string(&object, "slot", job->slot, sizeof(job->slot)))
         return -1;
+    job->title_id[0] = '\0';
+    if (get(&object, "title_id") && (get_string(&object, "title_id", job->title_id, sizeof(job->title_id))
+                                     || !title_valid(job->title_id)))
+        return -1;
     job->account_id[0] = '\0';
     if (get(&object, "account_id")
         && (get_string(&object, "account_id", job->account_id, sizeof(job->account_id))

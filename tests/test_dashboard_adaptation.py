@@ -78,7 +78,7 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
                          headers={"X-Save-Key": KEY.hex()})
     assert queued.status_code == 200, queued.text
     assert "слот Slot.0" in queued.json()["message"]
-    assert "Запустите эту игру" in queued.json()["message"]
+    assert "Запустите другую игру" in queued.json()["message"]
     job_id = queued.json()["id"]
     pending = "/sync/restore/pending"
     selector = {"title_id": TARGET, "ps4_user_id": 7}
@@ -86,6 +86,19 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
     assert client.get(pending, headers=headers, params={**selector, "ps4_user_id": 8}).status_code == 204
     assert client.get(pending, headers=headers, params=selector).json() == {
         "id": job_id, "slot": "Slot.0", "save_id": job_id, "account_id": account,
+    }
+    unfiltered = {"ps4_user_id": 7}
+    assert client.get(pending, headers=other, params=unfiltered).status_code == 204
+    assert client.get(pending, headers=headers, params={"ps4_user_id": 8}).status_code == 204
+    running_title = {**unfiltered, "title_id": SOURCE}
+    assert client.get(pending, headers=headers, params=running_title).status_code == 204
+    next_title = client.post("/dashboard/api/resign", params={**form, "action": "queue"},
+                             content=archive, headers={"X-Save-Key": KEY.hex()})
+    assert next_title.status_code == 200
+    next_id = next_title.json()["id"]
+    assert client.get(pending, headers=headers, params=running_title).json()["id"] == next_id
+    assert client.get(pending, headers=headers, params=unfiltered).json() == {
+        "id": job_id, "slot": "Slot.0", "save_id": job_id, "account_id": account, "title_id": TARGET,
     }
     path = f"/sync/restore/{job_id}"
     assert client.get(path + "/package", headers=other).status_code == 404
@@ -105,6 +118,9 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
     assert client.post(path + "/ack?success=true", headers=headers).status_code == 204
     assert notifications == [(42, "✅ Сейв загружен на PS4 (слот Slot.0).\n"
                               "Теперь можно запускать игру — слот готов к загрузке.")]
+    remaining = client.get(pending, headers=headers, params=unfiltered).json()
+    assert remaining["id"] == next_id and remaining["title_id"] == SOURCE
+    assert client.post(f"/sync/restore/{next_id}/ack?success=false", headers=headers).status_code == 204
     second = client.post("/dashboard/api/resign", params=queue_params, content=archive,
                          headers={"X-Save-Key": KEY.hex()})
     assert second.status_code == 200

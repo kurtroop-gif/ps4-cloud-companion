@@ -8,12 +8,19 @@ int companion_restore_pending(const char *base, const char *token, const char *t
                               uint32_t user, RestoreJob *job)
 {
     char path[112], response[256];
-    snprintf(path, sizeof(path), "/sync/restore/pending?title_id=%s&ps4_user_id=%u", title, (unsigned)user);
+    if (title)
+        snprintf(path, sizeof(path), "/sync/restore/pending?title_id=%s&ps4_user_id=%u", title, (unsigned)user);
+    else
+        snprintf(path, sizeof(path), "/sync/restore/pending?ps4_user_id=%u", (unsigned)user);
     HttpRequest request = {.method = HTTP_GET, .bearer = token};
     int status = companion_exchange(base, path, &request, response, sizeof(response));
     if (status == 204)
         return 0;
-    return status == 200 && !protocol_parse_restore(response, job) ? 1 : -1;
+    if (status != 200 || protocol_parse_restore(response, job))
+        return -1;
+    if (!job->title_id[0] && title)
+        snprintf(job->title_id, sizeof(job->title_id), "%s", title);
+    return job->title_id[0] && (!title || !strcmp(job->title_id, title)) ? 1 : -1;
 }
 
 int companion_restore_ack(const char *base, const char *token, uint64_t id, int success)

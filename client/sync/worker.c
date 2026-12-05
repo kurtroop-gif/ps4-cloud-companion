@@ -246,12 +246,12 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
         int have_foreground = !platform_savedata_foreground_user(&foreground);
         int network_ready = !sync_halted && !atomic_load(stopping) && (!known_title || have_foreground);
         int restore_attempted = 0;
-        if (known_title && network_ready && platform_restore_startup_ready()) {
+        if (have_foreground && network_ready && platform_restore_startup_ready()) {
             if (!announced_queue_ready) {
                 platform_log_checkpoint("Restore: 30-second PRX startup window elapsed");
                 announced_queue_ready = 1;
             }
-            if (config->restore_save_id[0]) {
+            if (known_title && config->restore_save_id[0]) {
                 if (!configured_restore_attempted && platform_savedata_restore_ready(foreground)) {
                     configured_restore_attempted = 1;
                     restore_attempted = 1;
@@ -259,7 +259,7 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
                         platform_notify("Cloud Companion restore failed.");
                 }
             } else {
-                restore_attempted = sync_restore_pending(config, title_id, foreground, staging_root);
+                restore_attempted = sync_restore_pending(config, known_title ? title_id : NULL, foreground, staging_root);
             }
         }
         if (count && registration_pending && network_ready && !atomic_load(stopping)) {

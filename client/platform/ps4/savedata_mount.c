@@ -69,8 +69,9 @@ static int call_mount(const Ps4SaveDataApi *api, int32_t user, const OrbisSaveDa
         }
         request.userId = user;
         request.dirName = name->data;
-        request.mountMode = ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY;
-        platform_log_checkpoint("Calling sceSaveDataMount read-only");
+        request.mountMode = write ? ORBIS_SAVE_DATA_MOUNT_MODE_RDWR : ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY;
+        platform_log_checkpoint(write ? "Calling sceSaveDataMount RDWR for explicit title"
+                                      : "Calling sceSaveDataMount read-only");
         status = api->mount(&request, &result->value);
         ps4_save_log_status("sceSaveDataMount", status);
     }

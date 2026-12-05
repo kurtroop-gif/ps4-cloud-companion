@@ -94,6 +94,7 @@ static int parse_sfo(crypto_read_at read, void *context, size_t size, const char
             || target[length - 1] || memchr(target, 0, length - 1))
             return -1;
     }
+    parsed.has_title_id = parsed.title_id[0] != '\0';
     if (title_id) {
         if (parsed.title_id[0] && strcmp(parsed.title_id, title_id))
             return -1;

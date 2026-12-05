@@ -101,7 +101,45 @@ def run_client(binary: str, base: str, directory: Path, db_path: Path) -> int:
         assert header[:6] == b"PS4CS\x01"
         assert hashlib.file_digest(response, "sha256").digest() == header[22:]
     check_cloud_restore(binary, base, directory, config, token, saved["id"], progress)
+    check_cross_title_queue(binary, directory, config, db_path, token, saved["id"], progress)
     return saved["size"]
+
+
+def check_cross_title_queue(binary, directory, config, db_path, token, save_id, progress):
+    async def enqueue():
+        db = await Database.open(db_path)
+        try:
+            device = await db.one("SELECT device_id FROM devices WHERE api_token=?", (token,))
+            return await db.add_restore_job(device["device_id"], 7, "CUSA00234", "slot01", save_id, None)
+        finally:
+            await db.connection.close()
+
+    job = asyncio.run(enqueue())
+    live, backup, stage = (directory / name for name in ("queue-live", "queue-backup", "queue-stage"))
+    for path in (live, backup, stage):
+        path.mkdir()
+    (live / "progress.dat").write_bytes(b"cross-title snapshot")
+    subprocess.run([binary, "--queue-fixture", str(config), "CUSA11995", str(live), str(backup), str(stage)],
+                   check=True, timeout=15)
+    assert (live / "nested/progress.dat").read_bytes() == progress
+    assert (backup / "CUSA00234/latest/progress.dat").read_bytes() == b"cross-title snapshot"
+    async def verify():
+        db = await Database.open(db_path)
+        try:
+            row = await db.one("SELECT status FROM restore_jobs WHERE id=?", (job,))
+            assert row["status"] == "done"
+        finally:
+            await db.connection.close()
+
+    asyncio.run(verify())
+    print("Cross-title queue passed: target-scoped snapshot and ACK")
+
+
+async def test_proxy_app(scope, receive, send):
+    if scope["type"] == "http" and scope["path"].startswith("/sync/restore/"):
+        # Model TLS termination in the test proxy while keeping the loopback fixture simple.
+        scope = {**scope, "scheme": "https"}
+    await app(scope, receive, send)
 
 
 def check_cloud_restore(binary, base, directory, config, token, save_id, progress):
@@ -192,7 +230,7 @@ def main(binary: str) -> None:
         check_safety_net(binary, directory)
         db_path = directory / "companions.db"
         os.environ.update(BOT_TOKEN="", DB_PATH=str(db_path), STORAGE_PATH=str(directory / "storage"))
-        config = uvicorn.Config(app, log_level="error", access_log=False, timeout_graceful_shutdown=5)
+        config = uvicorn.Config(test_proxy_app, log_level="error", access_log=False, timeout_graceful_shutdown=5)
         server = uvicorn.Server(config)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

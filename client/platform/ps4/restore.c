@@ -13,29 +13,60 @@
 
 static const char backup_root[] = COMPANION_DIR "/backup";
 
+static int verify_cross_title_mount(const Ps4SaveMount *mount, const SfoMetadata *incoming,
+                                    const char *slot)
+{
+    char path[64];
+    int n = snprintf(path, sizeof(path), "%s/sce_sys/param.sfo", mount->path);
+    if (n < 0 || (size_t)n >= sizeof(path))
+        return -1;
+    SfoMetadata live;
+    if (platform_read_save_sfo(path, incoming->title_id, &live) || !live.has_title_id
+        || strcmp(live.dir_name, slot) || strcmp(live.account_id, incoming->account_id))
+        return -1;
+    return 0;
+}
+
 static int restore_slot(int32_t user, const char *slot, const char *directory, const char *title_id,
                         const SfoMetadata *incoming)
 {
     if (!platform_restore_startup_ready())
         return RESTORE_RETRY;
-    char current[10];
-    if ((!incoming && (ps4_current_user(&user) || !platform_profile_account(user)))
-        || platform_savedata_current_title(current) || strcmp(title_id, current)
-        || pthread_mutex_lock(&ps4_save_mount_lock))
+    char current[10], fingerprint[65];
+    int32_t active = -1;
+    if (ps4_current_user(&active) || (incoming && user != active))
+        return RESTORE_RETRY;
+    user = active;
+    int cross_title = platform_savedata_current_title(current) || strcmp(current, title_id);
+    if (!incoming && (cross_title || !platform_profile_account(user)))
+        return -1;
+    if (cross_title && platform_savedata_fingerprint(title_id, fingerprint)) {
+        platform_log_checkpoint("Restore: local fingerprint for target title unavailable");
+        return RESTORE_TARGET_REQUIRED;
+    }
+    if (pthread_mutex_lock(&ps4_save_mount_lock))
         return -1;
     int status = -1;
     Ps4SaveMount mount;
     if (!mkdir(backup_root, 0700) || errno == EEXIST) {
         platform_log_checkpoint("Restore: requesting write mount");
-        int mounted = ps4_mount_slot(user, NULL, slot, NULL, incoming ? 2 : 1, &mount);
+        int mounted = ps4_mount_slot(user, cross_title ? title_id : NULL, slot,
+                                     cross_title ? fingerprint : NULL, cross_title || !incoming ? 1 : 2, &mount);
         if (mounted) {
             ps4_save_log_status("Restore write mount", mounted);
             pthread_mutex_unlock(&ps4_save_mount_lock);
             return (uint32_t)mounted == PS4_SAVE_DATA_NOT_INITIALIZED
-                || (uint32_t)mounted == PS4_SAVE_DATA_BUSY ? RESTORE_RETRY : mounted;
+                || (uint32_t)mounted == PS4_SAVE_DATA_BUSY ? RESTORE_RETRY
+                : cross_title && mounted != -2 ? RESTORE_TARGET_REQUIRED : mounted;
+        }
+        if (cross_title && verify_cross_title_mount(&mount, incoming, slot)) {
+            platform_log_checkpoint("Restore: explicit mount identity not verified; no files written");
+            status = ps4_unmount_slot(&mount) < 0 ? -2 : RESTORE_TARGET_REQUIRED;
+            pthread_mutex_unlock(&ps4_save_mount_lock);
+            return status;
         }
         platform_log_checkpoint("Restore: preparing Safety Net and copying game files");
-        status = ps4_safety_net_restore(mount.path, directory, backup_root, (uint32_t)user, current, slot);
+        status = ps4_safety_net_restore(mount.path, directory, backup_root, (uint32_t)user, title_id, slot);
         ps4_save_log_status("Restore Safety Net", status);
         if (!status && incoming)
             status = ps4_set_save_metadata(&mount, incoming);
@@ -51,7 +82,7 @@ static int restore_slot(int32_t user, const char *slot, const char *directory, c
             if (!status)
                 status = -1;
         } else if (!status && incoming) {
-            ps4_report_restored_icon_cache((uint32_t)user, current, slot);
+            ps4_report_restored_icon_cache((uint32_t)user, title_id, slot);
         }
     }
     pthread_mutex_unlock(&ps4_save_mount_lock);
@@ -96,7 +127,7 @@ int platform_apply_queued_save(void *context, const char *directory, const char 
                && (!metadata->dir_name[0] || !strcmp(metadata->dir_name, target->job->slot))) {
         platform_log_checkpoint(account ? "Restore: package matches the mounted profile identity"
                                             : "Restore: package matches registered account for foreground profile");
-        status = restore_slot(user, target->job->slot, directory, title, metadata);
+        status = restore_slot(user, target->job->slot, directory, metadata->title_id, metadata);
     } else {
         platform_log_checkpoint("Restore: package metadata or profile does not match the requested slot");
     }

@@ -20,6 +20,7 @@ typedef struct {
     char detail[1025];
     uint32_t user_param;
     int has_user_param;
+    int has_title_id;
     ConsoleProfile profile;
     char account_id[17];
 } SfoMetadata;

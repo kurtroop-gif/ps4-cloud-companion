@@ -13,7 +13,7 @@ from server.services.restore import ENCRYPTED_PACKAGE_SUFFIX, require_restore_tr
 
 router = APIRouter()
 @router.get("/sync/restore/pending")
-async def pending(request: Request, device: Device, title_id: str, ps4_user_id: int):
+async def pending(request: Request, device: Device, ps4_user_id: int, title_id: str | None = None):
     require_restore_transport(request)
     job = await request.app.state.db.pending_restore_job(device["device_id"], title_id, ps4_user_id)
     if not job:
@@ -22,6 +22,9 @@ async def pending(request: Request, device: Device, title_id: str, ps4_user_id: 
     encrypted_import = (job["package"] or "").endswith(ENCRYPTED_PACKAGE_SUFFIX)
     response = {"id": job["id"], "slot": job["slot"],
                 "save_id": job["save_id"] or (job["id"] if encrypted_import else 0)}
+    # Keep legacy filtered replies unchanged. New clients omit title_id.
+    if title_id is None:
+        response["title_id"] = job["title_id"]
     if job["account_id"]:
         response["account_id"] = job["account_id"]
     return JSONResponse(response, headers={"Cache-Control": "no-store"})

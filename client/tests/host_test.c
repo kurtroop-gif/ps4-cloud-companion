@@ -126,6 +126,11 @@ static void test_protocol(void)
                                    "\"account_id\":\"0123456789abcdef\"}", &job));
     assert(!strcmp(job.account_id, "0123456789abcdef"));
     assert(protocol_parse_restore("{\"id\":7,\"slot\":\"../bad\",\"save_id\":1}", &job));
+    assert(!protocol_parse_restore("{\"id\":8,\"slot\":\"Slot.3\",\"save_id\":1,"
+                                   "\"title_id\":\"CUSA11995\"}", &job));
+    assert(!strcmp(job.title_id, "CUSA11995"));
+    assert(protocol_parse_restore("{\"id\":8,\"slot\":\"Slot.3\",\"save_id\":1,"
+                                  "\"title_id\":\"../BAD000\"}", &job));
     ConsoleProfile profile = {.id = 1, .name = "IMBA", .account_id = "0123456789abcdef"};
     assert(!protocol_profiles_json(out, sizeof(out), &profile, 1));
     assert(!strcmp(out, "[{\"ps4_user_id\":1,\"ps4_user_name\":\"IMBA\",\"account_id\":\"0123456789abcdef\"}]"));
@@ -157,7 +162,8 @@ static void test_sfo(void)
     SfoMetadata info;
     assert(!sfo_parse(read_memory, (void *)sample_sfo, sizeof(sample_sfo), &info));
     assert(!strcmp(info.title, "The Witcher 3"));
-    assert(!strcmp(info.title_id, "CUSA00234"));
+    assert(info.has_title_id && !strcmp(info.title_id, "CUSA00234"));
+    assert(sfo_parse_save(read_memory, (void *)sample_sfo, sizeof(sample_sfo), "CUSA11995", &info));
     assert(sfo_parse(read_memory, (void *)sample_sfo, sizeof(sample_sfo) - 1, &info));
     uint8_t wrong[sizeof(sample_sfo)];
     memcpy(wrong, sample_sfo, sizeof(wrong));
@@ -174,7 +180,7 @@ static void test_sfo(void)
         0xef,0xcd,0xab,0x89,0x67,0x45,0x23,0x01,
     };
     assert(!sfo_parse_save(read_memory, account_sfo, sizeof(account_sfo), "CUSA00234", &info));
-    assert(!strcmp(info.account_id, "0123456789abcdef"));
+    assert(!info.has_title_id && !strcmp(info.account_id, "0123456789abcdef"));
     assert(sfo_parse_save(read_memory, account_sfo, sizeof(account_sfo) - 1, "CUSA00234", &info));
     uint8_t list_sfo[] = {
         0,'P','S','F', 1,1,0,0, 36,0,0,0, 56,0,0,0, 1,0,0,0,
@@ -328,14 +334,13 @@ static void test_restore_startup_window(void)
     ++now.tv_nsec;
     assert(sync_elapsed(&start, &now, RESTORE_STARTUP_SECONDS));
 
-    const char *title = "CUSA11995";
     const PlatformConfig config = {0};
-    const RestoreJob job = {.id = 1, .save_id = 1};
+    const RestoreJob job = {.id = 1, .save_id = 1, .title_id = "CUSA11995"};
     assert(!setenv("COMPANION_MOCK_RESTORE_UPTIME", "29", 1));
-    assert(platform_restore_job(&config, &job, title, NULL, NULL, NULL) == RESTORE_RETRY);
+    assert(platform_restore_job(&config, &job, NULL, NULL, NULL) == RESTORE_RETRY);
     assert(!setenv("COMPANION_MOCK_RESTORE_UPTIME", "30", 1));
     // After the window the same job proceeds to key validation.
-    assert(platform_restore_job(&config, &job, title, NULL, NULL, NULL) == -1);
+    assert(platform_restore_job(&config, &job, NULL, NULL, NULL) == -1);
     assert(!unsetenv("COMPANION_MOCK_RESTORE_UPTIME"));
 }
 
@@ -347,11 +352,19 @@ static int restore_fixture(void *context, const char *staged, const char *title_
 
 int main(int argc, char **argv)
 {
-    if (argc == 7 && !strcmp(argv[1], "--cloud-fixture")) {
+    if (argc == 7 && (!strcmp(argv[1], "--cloud-fixture") || !strcmp(argv[1], "--queue-fixture"))) {
         PlatformConfig config;
         assert(!platform_read_config(argv[2], &config));
         memset(config.save_key, '0', 64);
         TestMount mount = {argv[4], argv[5]};
+        if (!strcmp(argv[1], "--queue-fixture")) {
+            RestoreJob job;
+            assert(companion_restore_pending(config.base_url, config.api_token, argv[3], 7, &job) == 0);
+            assert(companion_restore_pending(config.base_url, config.api_token, NULL, 7, &job) == 1);
+            assert(strcmp(argv[3], job.title_id));
+            assert(!platform_restore_job(&config, &job, argv[6], restore_fixture, &mount));
+            return companion_restore_ack(config.base_url, config.api_token, job.id, 1) != 0;
+        }
         return platform_restore_from_cloud(&config, strtoull(argv[3], NULL, 10), "CUSA00234",
                                            argv[6], restore_fixture, &mount) != 0;
     }

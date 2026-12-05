@@ -114,7 +114,7 @@ def test_recover_detached_save_on_new_console(client, monkeypatch, with_title):
 
     queued = client.post(endpoint, params=params, content=KEY.hex())
     assert queued.status_code == 200
-    assert "Запустите эту игру" in queued.json()["message"]
+    assert "Запустите другую игру" in queued.json()["message"]
     job_id = queued.json()["id"]
     pending = client.get("/sync/restore/pending", headers=new, params={"title_id": TITLE, "ps4_user_id": 2})
     assert pending.json() == {"id": job_id, "slot": SLOT, "save_id": save, "account_id": NEW_ACCOUNT}
@@ -194,7 +194,7 @@ def test_telegram_deletes_key_reply_before_queueing(client, monkeypatch):
             await dispatcher.feed_update(bot, Update(update_id=2, message=reply))
             assert isinstance(calls[0], DeleteMessage) and calls[0].message_id == 2
             assert isinstance(calls[1], SendMessage) and "поставлен в очередь" in calls[1].text
-            assert "Запустите эту игру" in calls[1].text
+            assert "Запустите другую игру" in calls[1].text
             assert all(KEY.hex() not in getattr(call, "text", "") for call in calls)
         finally:
             await bot.session.close()
