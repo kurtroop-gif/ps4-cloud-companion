@@ -45,7 +45,7 @@ def build_base_router(state):
             "<b>Как начать</b>\n"
             f'1. Откройте <a href="{installer}">страницу установки</a> в браузере PS4. '
             "Скачайте PKG и установите его с USB через GoldHEN Package Installer.\n"
-            "2. Запустите установщик, затем игру. Отправьте сюда <code>/link &lt;КОД&gt;</code> с экрана PS4.\n"
+            "2. Запустите установщик, затем игру. Отправьте сюда шестизначный код с экрана PS4.\n"
             "3. Откройте /recovery и сохраните резервную копию ключа.\n\n"
             "<b>Команды</b>\n"
             "/saves — сохранения · /web — дашборд\n"
@@ -59,7 +59,7 @@ def build_base_router(state):
 
     async def reply_to_pairing(message: Message, code: str):
         if not CODE_PATTERN.fullmatch(code):
-            await message.answer("Введите /link и шестизначный код с экрана консоли.")
+            await message.answer("Введите шестизначный код с экрана консоли.")
             return
         try:
             linked = await state.db.link_device(code, message.from_user.id)

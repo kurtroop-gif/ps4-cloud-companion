@@ -82,7 +82,7 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     from aiogram.types import CallbackQuery, MessageEntity
 
     from server.services.accounts import get_account
-    from server.telegram.keyboards import ADMIN, PLAN
+    from server.telegram.keyboards import ADMIN, LINK, PLAN
 
     headers = link_console(client, 7)
     login(client, 7)
@@ -130,9 +130,12 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     repository = "https://github.com/kurtroop-gif/ps4-cloud-companion"
     assert f'<a href="{repository}">Исходный код</a>' in start.text
     assert f'<a href="{repository}/releases">Релизы на GitHub</a>' in start.text
-    for item in ("https://companion.test/install", "AES-256-CTR", "USB", "/link &lt;КОД&gt;",
+    for item in ("https://companion.test/install", "AES-256-CTR", "USB", "шестизначный код с экрана PS4",
                  "/saves", "/web", "/cheats", "/recovery", "/pro", "Free"):
         assert item in start.text
+    assert "/link" not in start.text
+    [pairing_prompt] = request_bot(7, text=LINK)
+    assert pairing_prompt.text == "Введите шестизначный код с экрана консоли."
     [start_admin] = request_bot(42, text="/start")
     assert "Admin" in start_admin.text
     assert ADMIN in [key.text for row in start_admin.reply_markup.keyboard for key in row]
