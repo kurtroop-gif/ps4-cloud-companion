@@ -15,8 +15,10 @@ from server.formats.archive_safety import (
     check_path,
     path_key,
 )
+from server.formats.ps4cs import SealedSave, recovery_key
 from server.formats.reregion import convert_save, resign_archive
 from server.models.devices import console_key
+from server.services.recovery_keys import escrow_available, load_key
 from server.services.restore import copy_path, publish_restore_package
 
 MAX_IMPORTS = 20
@@ -89,27 +91,83 @@ def pending_account_hint():
             "чтобы консоль передала твой Account ID, и нажми кнопку снова.")
 
 
-async def adapt_import(state, owner, package, target, output, *, queue=False):
+async def adaptation_titles(db, source):
+    _, regions = await db.title_regions(source)
+    return [source, *(row["title_id"] for row in regions if row["title_id"] != source)]
+
+
+async def selected_title(db, source, target):
+    if target and target not in await adaptation_titles(db, source):
+        raise HTTPException(400, "Целевой Title ID отсутствует в каталоге этой игры.")
+    return target or source
+
+
+async def stored_key_available(state, owner, device):
+    if not escrow_available(state.settings):
+        return False
+    row = await state.db.read_recovery_key(owner, device)
+    return bool(row and row["encrypted_recovery_key"])
+
+
+def queued_message(result):
+    return (f"✅ Сейв поставлен в очередь на PS4 ({result['console']}, слот {result['slot']}). "
+            "Запустите или перезапустите игру на консоли и дождитесь уведомления о загрузке.")
+
+
+async def queue_adaptation(state, owner, source, output, row, title, slot, *, key_input, use_stored):
+    if bool(key_input) == use_stored:
+        raise HTTPException(400, "Выберите ключ Recovery Kit или введите ключ целевой PS4.")
+    key = None
+    try:
+        async with state.user_locks[owner]:
+            device, profile = row["device_id"], row["ps4_user_id"]
+            if not await state.db.has_restore_profile(owner, device, profile):
+                raise HTTPException(404, "Целевой профиль не найден.")
+            if use_stored:
+                key = await load_key(state, owner, device)
+            else:
+                try:
+                    key = recovery_key(key_input)
+                except SaveFormatError:
+                    raise HTTPException(400, "Ключ должен содержать 64 шестнадцатеричных символа.") from None
+
+            def seal():
+                with source.open("rb") as incoming, output.open("xb") as outgoing:
+                    container = SealedSave(outgoing, key)
+                    resign_archive(incoming, container, row["account_id"], title, sav1=True)
+                    container.finish()
+
+            await anyio.to_thread.run_sync(seal)
+            job = await publish_restore_package(state, output, device, profile, title, slot, encrypted=True)
+            return {"id": job, "console": row["console_name"] or "PS4", "slot": slot}
+    finally:
+        if key is not None:
+            key[:] = bytes(len(key))
+
+
+async def adapt_import(state, owner, package, target, output, *, title="", queue=False,
+                       key_input=None, use_stored=False):
     save = await state.db.get_import(owner, package)
     row = next((profile for profile in await state.db.targets(owner) if profile["id"] == target), None)
     if not save or row is None:
         raise HTTPException(404, "Импорт или профиль не найден.")
-    if not row["account_id"]:
+    if not row["account_id"] or row["account_id"] == "0000000000000000":
         raise HTTPException(409, pending_account_hint())
-
-    def process():
-        with imported_path(state, owner, save["filename"]).open("rb") as source, output.open("wb") as dest:
-            resign_archive(source, dest, row["account_id"], save["title_id"], sav1=queue)
-
+    title = await selected_title(state.db, save["title_id"], title)
+    source = imported_path(state, owner, save["filename"])
     async with state.conversion_slots:
+        if queue:
+            return await queue_adaptation(state, owner, source, output, row, title, save["slot"],
+                                          key_input=key_input, use_stored=use_stored)
+
+        def process():
+            with source.open("rb") as incoming, output.open("wb") as dest:
+                resign_archive(incoming, dest, row["account_id"], title)
+
         await anyio.to_thread.run_sync(process)
         if output.stat().st_size > MAX_UPLOAD_SIZE:
             raise HTTPException(413, "Адаптированный пакет превышает 30 МиБ.")
-        if not queue:
-            return output_name(save, row)
-        return await publish_restore_package(
-            state, output, row["device_id"], row["ps4_user_id"], save["title_id"], save["slot"]
-        )
+        return output_name({**save, "title_id": title}, row)
 
 
 def convert_zip(source, output, source_title, target):

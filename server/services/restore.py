@@ -12,6 +12,8 @@ from server.db.restore_jobs import RestoreQueueFull, RestoreSlotQueued
 from server.security import TITLE_PATTERN
 from server.services.network import is_lan_ip
 
+ENCRYPTED_PACKAGE_SUFFIX = ".ps4cs"
+
 SLOT = re.compile(r"[A-Za-z0-9_. -]{1,31}")
 
 
@@ -57,10 +59,10 @@ def copy_path(source, output):
         shutil.copyfileobj(incoming, outgoing, CHUNK_SIZE)
 
 
-async def publish_restore_package(state, output, device, profile, title, slot, *, save_id=None):
+async def publish_restore_package(state, output, device, profile, title, slot, *, save_id=None, encrypted=False):
     folder = state.storage / ".restore"
     folder.mkdir(mode=0o700, exist_ok=True)
-    filename = secrets.token_hex(16)
+    filename = secrets.token_hex(16) + (ENCRYPTED_PACKAGE_SUFFIX if encrypted else "")
     final = folder / filename
     with anyio.CancelScope(shield=True):
         try:

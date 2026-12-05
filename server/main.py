@@ -54,6 +54,7 @@ async def lifespan(app: FastAPI):
     state.aob_workspaces = AobWorkspaces()
     state.settings = settings
     state.pro_bot_url = None
+    state.restore_notification_bot = None
     state.db = await Database.open(settings.db_path)
     state.sync_worker = SyncWorker(state.db, settings.title_regions_url, settings.cheats_url)
     bot = dispatcher = polling = sync_task = None
@@ -72,6 +73,7 @@ async def lifespan(app: FastAPI):
             from .telegram.runtime import build_dispatcher, observe_polling
 
             bot = Bot(settings.bot_token)
+            state.restore_notification_bot = bot
             bot.session.middleware(observe_polling())
             dispatcher = build_dispatcher(state)
             allowed_updates = dispatcher.resolve_used_update_types()

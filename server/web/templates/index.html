@@ -34,8 +34,8 @@
 <label>Целевой TitleID<input name="target" placeholder="Оставить исходный" maxlength="9"></label>
 <button type="submit" value="inspect">Проверить пакет</button>
 <button type="submit" value="import">Сохранить в импортированные</button>
-<button type="submit" value="download">Скачать переподписанный ZIP</button>
-<button type="submit" value="queue">Отправить на PS4</button>
+<button type="submit" value="download">📦 Скачать готовый ZIP</button>
+<button type="submit" value="queue">📲 Отправить на PS4</button>
 <p id="resign-status" role="status"></p>
 </form>
 <h3>Импортированные сохранения</h3>
@@ -77,6 +77,16 @@
     <button type="submit">Скачать ZIP</button>
     <button type="button" id="clean-zip-cancel">Отмена</button>
   </form>
+</dialog>
+<dialog id="adapt-key-dialog" aria-labelledby="adapt-key-title">
+<form id="adapt-key-form">
+<h2 id="adapt-key-title">Ключ целевой PS4</h2>
+<button type="button" id="adapt-key-stored">Подтвердить ключ Recovery Kit</button>
+<label>Разовый ключ <input id="adapt-key-value" type="password" autocomplete="off"
+  maxlength="64" pattern="[0-9A-Fa-f]{64}" required></label>
+<button type="submit">Отправить с разовым ключом</button>
+<button type="button" id="adapt-key-cancel">Отмена</button>
+</form>
 </dialog>
 <script src="{{ dashboard_js_path }}" integrity="{{ dashboard_js_integrity }}"></script>
 </body>

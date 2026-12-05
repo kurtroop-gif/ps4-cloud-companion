@@ -13,6 +13,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import (
     FSInputFile,
+    ForceReply,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
@@ -21,7 +22,16 @@ from fastapi import HTTPException
 
 from server.formats.archive_safety import SaveFormatError, check_path
 from server.services.accounts import ban_notice, is_banned
-from server.services.adaptation import adapt_import, pack_loose_save, store_import
+from server.services.adaptation import (
+    adapt_import,
+    adaptation_titles,
+    pack_loose_save,
+    pending_account_hint,
+    queued_message,
+    selected_title,
+    stored_key_available,
+    store_import,
+)
 from server.telegram.keyboards import ADAPT
 
 ADAPT_MENU = "📦 Загрузить сейв для адаптации"
@@ -67,6 +77,7 @@ def action(text, data):
 def build_adapt_router(state):
     router = Router(name="adapt")
     drafts = {}
+    prompts = {}
 
     def clear(owner):
         draft = drafts.pop(owner, None)
@@ -87,10 +98,8 @@ def build_adapt_router(state):
             await message.answer("Импорт больше недоступен.")
             return
         profiles = await state.db.targets(owner)
-        rows = [[action(f"🔄 Адаптировать под {p['ps4_user_name']} (ZIP)", f"adapt:zip:{package}:{p['id']}")]
-                for p in profiles[:48]]
-        if profiles:
-            rows.append([action("📲 Отправить в очередь PS4", f"adapt:choose:{package}")])
+        rows = [[action(f"{p['ps4_user_name']} · {p['console_name'] or 'PS4'}"[:64],
+                        f"adapt:profile:{package}:{p['id']}")] for p in profiles[:48]]
         extra = "" if profiles else "\nПривяжи PS4, чтобы выбрать целевой профиль."
         name = save["game_name"] or save["title_id"]
         game = f"{name} ({save['title_id']})" if name != save["title_id"] else name
@@ -223,55 +232,118 @@ def build_adapt_router(state):
         else:
             await finalize(query.message, owner, draft)
 
-    @router.callback_query(F.data.regexp(r"^adapt:(view|choose):[0-9]{1,19}$"))
-    async def choose(query):
-        _, mode, package = query.data.split(":")
-        owner = query.from_user.id
-        if not await state.db.get_import(owner, int(package)):
-            await query.answer("Импорт не найден.", show_alert=True)
-            return
+    @router.callback_query(F.data.regexp(r"^adapt:view:[0-9]{1,19}$"))
+    async def view(query):
         await query.answer()
-        if mode == "view":
-            await card(query.message, owner, int(package))
-        else:
-            profiles = await state.db.targets(owner)
-            if not profiles:
-                await query.message.answer("Нет привязанных профилей PS4.")
-                return
-            await query.message.answer("Выбери профиль и консоль для восстановления в исходный слот.",
-                reply_markup=buttons(*[[action(
-                    f"📲 {p['ps4_user_name']} · {p['console_name'] or 'PS4'}",
-                    f"adapt:queue:{package}:{p['id']}",
-                )] for p in profiles[:48]]))
+        await card(query.message, query.from_user.id, int(query.data.split(":")[-1]))
 
-    @router.callback_query(F.data.regexp(r"^adapt:(zip|queue):[0-9]{1,19}:[0-9]{1,19}$"))
-    async def apply(query):
-        _, mode, package, profile = query.data.split(":")
-        if not state.file_limits.consume(query.from_user.id):
-            await query.answer("Слишком много операций с файлами. Попробуй через минуту.", show_alert=True)
-            return
-        await query.answer()
+    async def selection(owner, package, profile):
+        save = await state.db.get_import(owner, package)
+        row = next((item for item in await state.db.targets(owner) if item["id"] == profile), None)
+        if not save or row is None:
+            raise HTTPException(404, "Импорт или профиль не найден.")
+        if not row["account_id"] or row["account_id"] == "0000000000000000":
+            raise HTTPException(409, pending_account_hint())
+        return save, row
+
+    async def finish(message, owner, package, profile, title, *, queue=False, key=None, stored=False):
         try:
+            if not state.file_limits.consume(owner):
+                raise HTTPException(429, "Слишком много операций. Повторите через минуту.")
             with TemporaryDirectory(prefix="companion-telegram-adapt-") as temporary:
-                output = Path(temporary) / "adapted.zip"
-                result = await adapt_import(state, query.from_user.id, int(package), int(profile), output,
-                                            queue=mode == "queue")
-                if mode == "queue":
-                    await query.message.answer("Сейв в очереди. Запусти нужную игру под выбранным профилем.")
+                output = Path(temporary) / "adapted"
+                result = await adapt_import(state, owner, package, profile, output, title=title,
+                                            queue=queue, key_input=key, use_stored=stored)
+                if queue:
+                    await message.answer(queued_message(result), parse_mode=None)
                     return
                 if output.stat().st_size > MAX_BYTES:
-                    await query.message.answer("ZIP слишком большой для выдачи через бота. Скачай его в дашборде.")
-                    return
-                await query.message.answer_document(FSInputFile(output, filename=result))
-            await query.message.answer(
-                "1. Распакуй ZIP на USB, сохранив структуру папок.\n"
-                "2. На PS4 открой Apollo Save Tool под целевым профилем, выбери сейв на USB "
-                "и импортируй его на HDD.\n"
-                "3. Для установки через плагин нажми «Отправить в очередь PS4» в карточке и запусти игру."
-            )
+                    raise HTTPException(413, "ZIP слишком большой для выдачи через бота. Скачайте его через /web.")
+                await message.answer_document(FSInputFile(output, filename=result))
+            await message.answer("Для ручного переноса распакуйте ZIP на USB и импортируйте сейв "
+                                 "через Apollo Save Tool под выбранным профилем.")
         except HTTPException as exc:
-            await query.message.answer(exc.detail)
-        except (TelegramAPIError, OSError, SaveFormatError):
-            await query.message.answer("Не удалось адаптировать или отправить пакет.")
+            await message.answer(exc.detail, parse_mode=None)
+        except (OSError, TelegramAPIError, SaveFormatError):
+            await message.answer("Не удалось адаптировать или отправить пакет.")
+        finally:
+            if key is not None:
+                key[:] = bytes(len(key))
+
+    @router.callback_query(F.data.regexp(
+        r"^adapt:(?:profile:[0-9]{1,19}:[0-9]{1,19}|"
+        r"(?:title|zip|queue|manual|stored):[0-9]{1,19}:[0-9]{1,19}:CUSA[0-9]{5})$"
+    ))
+    async def next_action(query):
+        _, mode, package, profile, *titles = query.data.split(":")
+        owner, package, profile = query.from_user.id, int(package), int(profile)
+        try:
+            save, row = await selection(owner, package, profile)
+            title = await selected_title(state.db, save["title_id"], titles[0]) if titles else ""
+            stored = mode in {"queue", "stored"} and await stored_key_available(state, owner, row["device_id"])
+            if mode == "stored" and not stored:
+                raise HTTPException(409, "Облачная копия ключа больше недоступна.")
+        except HTTPException as exc:
+            await query.answer(exc.detail, show_alert=True)
+            return
+        await query.answer()
+        if mode == "profile":
+            choices = await adaptation_titles(state.db, save["title_id"])
+            await query.message.answer("Выберите целевой Title ID.", reply_markup=buttons(*[
+                [action(item, f"adapt:title:{package}:{profile}:{item}")] for item in choices
+            ]))
+            return
+
+        suffix = f"{package}:{profile}:{title}"
+        if mode == "title":
+            await query.message.answer(
+                f"{row['console_name'] or 'PS4'} · {row['ps4_user_name']} · {title} · слот {save['slot']}",
+                reply_markup=buttons([action("📲 Отправить на PS4", f"adapt:queue:{suffix}")],
+                                     [action("📦 Скачать готовый ZIP", f"adapt:zip:{suffix}")]),
+                parse_mode=None,
+            )
+        elif mode == "queue":
+            rows = [[action("Ввести ключ целевой PS4", f"adapt:manual:{suffix}")]]
+            if stored:
+                rows.insert(0, [action("Подтвердить ключ Recovery Kit", f"adapt:stored:{suffix}")])
+            await query.message.answer("Выберите ключ целевой PS4 для отправки сейва.",
+                                       reply_markup=buttons(*rows))
+        elif mode == "manual":
+            now = time.monotonic()
+            for user, draft in tuple(prompts.items()):
+                if draft[0] <= now:
+                    prompts.pop(user)
+            if len(prompts) >= MAX_DRAFTS and owner not in prompts:
+                await query.message.answer("Повторите попытку через несколько минут.")
+                return
+            prompt = await query.message.answer(
+                "Ответьте на это сообщение ключом целевой PS4 (64 hex-символа). "
+                "Бот удалит сообщение перед обработкой. Ключ также можно ввести через /web.",
+                reply_markup=ForceReply(selective=True),
+            )
+            prompts[owner] = (now + DRAFT_TTL, prompt.message_id, package, profile, title)
+        else:
+            await finish(query.message, owner, package, profile, title, queue=mode == "stored", stored=stored)
+
+    def matches_key(message):
+        draft = prompts.get(message.from_user.id)
+        return bool(draft and message.reply_to_message and message.reply_to_message.message_id == draft[1])
+
+    @router.message(F.text, matches_key)
+    async def receive_key(message):
+        owner = message.from_user.id
+        expires, _, package, profile, title = prompts.pop(owner)
+        try:
+            await message.delete()
+        except TelegramAPIError:
+            await message.answer("Удалите сообщение с ключом вручную и воспользуйтесь /web.")
+            return
+        if time.monotonic() >= expires:
+            await message.answer("Запрос устарел. Откройте карточку сейва снова.")
+        elif len(message.text) != 64:
+            await message.answer("Ключ должен содержать 64 шестнадцатеричных символа.")
+        else:
+            await finish(message, owner, package, profile, title, queue=True,
+                         key=bytearray(message.text, "utf-8"))
 
     return router

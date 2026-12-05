@@ -207,8 +207,43 @@ function renderConsoleLibrary(console) {
   }
   return section;
 }
+let choosingAdaptationKey = false;
+async function chooseAdaptationKey(options) {
+  if (choosingAdaptationKey) return null;
+  choosingAdaptationKey = true;
+  try {
+    const {has_stored_key} = await (await request(api + "/adaptation/key-options?" +
+      new URLSearchParams(options))).json();
+    const dialog = get("adapt-key-dialog");
+    const input = get("adapt-key-value");
+    const stored = get("adapt-key-stored");
+    const form = get("adapt-key-form");
+    stored.hidden = !has_stored_key;
+    input.value = "";
+    return await new Promise(resolve => {
+      let headers = null;
+      stored.onclick = () => {
+        headers = {"X-Use-Recovery-Kit":"1"};
+        dialog.close();
+      };
+      form.onsubmit = event => {
+        event.preventDefault();
+        headers = {"X-Save-Key":input.value};
+        input.value = "";
+        dialog.close();
+      };
+      get("adapt-key-cancel").onclick = () => dialog.close();
+      dialog.addEventListener("close", () => {
+        input.value = "";
+        form.onsubmit = stored.onclick = null;
+        resolve(headers);
+      }, {once:true});
+      dialog.showModal();
+    });
+  } finally { choosingAdaptationKey = false; }
+}
 async function loadImports() {
-  const {imports, targets} = await (await request(api + "/imports")).json();
+  const {imports, targets, titles} = await (await request(api + "/imports")).json();
   const cards = imports.map(save => {
     const card = node("section");
     card.className = "game";
@@ -223,24 +258,29 @@ async function loadImports() {
       option.value = target.id;
       profile.append(option);
     }
-    const download = node("button", "Адаптировать в 1 клик");
-    const queue = node("button", "Отправить на PS4");
+    const region = node("select");
+    region.setAttribute("aria-label", "Целевой Title ID");
+    region.append(...titles[save.title_id].map(id => new Option(id, id)));
+    const download = node("button", "📦 Скачать готовый ZIP");
+    const queue = node("button", "📲 Отправить на PS4");
     const result = node("p");
     result.setAttribute("role", "status");
     async function run(action) {
-      if (action === "queue" && !window.confirm("Поставить сейв в очередь восстановления?")) return;
-      download.disabled = queue.disabled = true;
+      const selection = {profile:profile.value, target:region.value, action};
+      download.disabled = queue.disabled = profile.disabled = region.disabled = true;
       result.textContent = "";
       try {
+        const headers = action === "queue" ? await chooseAdaptationKey({target:selection.profile}) : {};
+        if (!headers) return;
         const response = await request(api + "/imports/" + save.id + "/adapt?" +
-          new URLSearchParams({profile:profile.value, action}), {method:"POST"});
+          new URLSearchParams(selection), {method:"POST", headers});
         if (action === "queue") {
-          result.textContent = "Сейв поставлен в очередь.";
+          result.textContent = (await response.json()).message;
         } else {
           const url = URL.createObjectURL(await response.blob());
           const link = node("a");
           link.href = url;
-          link.download = save.title_id + "_" + (save.savedata_directory || "save") + ".zip";
+          link.download = selection.target + "_" + (save.savedata_directory || "save") + ".zip";
           document.body.append(link);
           link.click();
           link.remove();
@@ -248,11 +288,11 @@ async function loadImports() {
           result.textContent = "ZIP готов.";
         }
       } catch (error) { result.textContent = error.message; }
-      finally { download.disabled = queue.disabled = false; }
+      finally { download.disabled = queue.disabled = profile.disabled = region.disabled = false; }
     }
     download.addEventListener("click", () => run("download"));
     queue.addEventListener("click", () => run("queue"));
-    if (targets.length) card.append(profile, download, queue);
+    if (targets.length) card.append(profile, region, queue, download);
     else card.append(node("p", "Привяжите консоль для выбора целевого профиля."));
     card.append(result);
     return card;

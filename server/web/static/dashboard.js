@@ -58,7 +58,6 @@ get("resign-form").addEventListener("submit", async event => {
     options.set("profile", profile);
     options.set("target", form.elements.target.value.trim().toUpperCase());
   }
-  if (action === "queue" && !window.confirm("Восстановить ZIP в указанный в архиве слот?")) return;
   event.submitter.disabled = true;
   try {
     const files = Array.from(form.elements.archive.files);
@@ -67,7 +66,9 @@ get("resign-form").addEventListener("submit", async event => {
     const body = new FormData();
     for (const file of files) body.append("files", file, file.webkitRelativePath || file.name);
     const url = action === "import" ? api + "/imports" : api + "/resign?" + options;
-    const response = await request(url, {method:"POST", body});
+    const headers = action === "queue" ? await chooseAdaptationKey({console, profile}) : {};
+    if (!headers) return;
+    const response = await request(url, {method:"POST", body, headers});
     if (action === "import") {
       await loadImports();
       showStatus("Сейв добавлен в импортированные.", false, "resign-status");
@@ -86,7 +87,7 @@ get("resign-form").addEventListener("submit", async event => {
       showStatus([info.title_id, info.savedata_directory, info.subtitle, "Account ID " + info.account_id]
         .filter(Boolean).join(" · "), false, "resign-status");
     } else {
-      showStatus("Сохранение поставлено в очередь.", false, "resign-status");
+      showStatus((await response.json()).message, false, "resign-status");
     }
   } catch (error) { showStatus(error.message, true, "resign-status"); }
   finally { event.submitter.disabled = false; }

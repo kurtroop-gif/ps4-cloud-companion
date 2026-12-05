@@ -23,10 +23,19 @@ def test_dashboard_converts_and_downloads_zip(client):
 
 
 
-def test_resign_and_scoped_restore_queue(client):
+def test_resign_and_scoped_restore_queue(client, monkeypatch):
     import struct
 
     from server.formats.sfo import resign_sfo
+    from tests.test_recovery import KEY, unpack_encrypted
+
+    notifications = []
+
+    class BotStub:
+        async def send_message(self, owner, text, **kwargs):
+            notifications.append((owner, text))
+
+    monkeypatch.setattr(app.state, "restore_notification_bot", BotStub(), raising=False)
 
     def make_account_sfo():
         fields = [(b"TITLE_ID", 0x204, SOURCE.encode() + b"\0"),
@@ -61,20 +70,30 @@ def test_resign_and_scoped_restore_queue(client):
         assert resign_sfo(result.read("Slot.0/sce_sys/param.sfo"))["account_id"] == account
         assert result.read("Slot.0/data") == b"payload"
 
-    queued = client.post("/dashboard/api/resign", params={**form, "action": "queue"}, content=archive)
-    assert queued.status_code == 200
+    queue_params = {**form, "action": "queue", "target": TARGET}
+    assert client.post("/dashboard/api/resign", params=queue_params, content=archive).status_code == 400
+    assert client.post("/dashboard/api/resign", params=queue_params, content=archive,
+                       headers={"X-Save-Key": "z" * 64}).status_code == 400
+    queued = client.post("/dashboard/api/resign", params=queue_params, content=archive,
+                         headers={"X-Save-Key": KEY.hex()})
+    assert queued.status_code == 200, queued.text
+    assert "слот Slot.0" in queued.json()["message"]
     job_id = queued.json()["id"]
     pending = "/sync/restore/pending"
-    selector = {"title_id": SOURCE, "ps4_user_id": 7}
+    selector = {"title_id": TARGET, "ps4_user_id": 7}
     assert client.get(pending, headers=other, params=selector).status_code == 204
     assert client.get(pending, headers=headers, params={**selector, "ps4_user_id": 8}).status_code == 204
     assert client.get(pending, headers=headers, params=selector).json() == {
-        "id": job_id, "slot": "Slot.0", "save_id": 0, "account_id": account,
+        "id": job_id, "slot": "Slot.0", "save_id": job_id, "account_id": account,
     }
     path = f"/sync/restore/{job_id}"
     assert client.get(path + "/package", headers=other).status_code == 404
-    sav1 = client.get(path + "/package", headers=headers).content
-    assert sav1.startswith(b"SAV1") and bytes.fromhex("efcdab8967452301") in sav1
+    sealed = client.get(path + "/package", headers=headers).content
+    files_in_queue = unpack_encrypted(sealed)
+    assert files_in_queue["data"] == b"payload"
+    assert resign_sfo(files_in_queue["sce_sys/param.sfo"]) == {
+        "title_id": TARGET, "account_id": account, "savedata_directory": "Slot.0", "subtitle": "Глава",
+    }
     result = client.post("/dashboard/api/resign", params={**form, "action": "download"}, content=archive)
     assert result.status_code == 200
     with zipfile.ZipFile(io.BytesIO(result.content)) as signed:
@@ -83,6 +102,13 @@ def test_resign_and_scoped_restore_queue(client):
         assert resign_sfo(changed)["account_id"] == account
         assert len(changed) == len(make_account_sfo()) and changed[:20] == make_account_sfo()[:20]
     assert client.post(path + "/ack?success=true", headers=headers).status_code == 204
+    assert notifications == [(42, "✅ Сейв загружен на PS4 (слот Slot.0).")]
+    second = client.post("/dashboard/api/resign", params=queue_params, content=archive,
+                         headers={"X-Save-Key": KEY.hex()})
+    assert second.status_code == 200
+    again = client.get(f"/sync/restore/{second.json()['id']}/package", headers=headers).content
+    assert sealed[6:22] != again[6:22]
+    assert client.post(f"/sync/restore/{second.json()['id']}/ack?success=false", headers=headers).status_code == 204
     assert client.get(pending, headers=headers, params=selector).status_code == 204
     assert client.get(path + "/package", headers=headers).status_code == 404
     files = [("files", ("param.sfo", make_account_sfo())), ("files", ("profile", b"payload")),
@@ -119,10 +145,11 @@ def test_http_restore_requires_local_opt_in(client, monkeypatch):
 def test_telegram_adapt_import(client, monkeypatch, mode):
     import struct
 
-    from aiogram.methods import SendDocument, SendMessage
+    from aiogram.methods import AnswerCallbackQuery, DeleteMessage, SendDocument, SendMessage
     from aiogram.types import CallbackQuery, Document
 
     from server.formats.sfo import resign_sfo
+    from tests.test_recovery import KEY, unpack_encrypted
 
     headers = link_console(client, 42)
     account = "0123456789abcdef"
@@ -160,6 +187,9 @@ def test_telegram_adapt_import(client, monkeypatch, mode):
             calls.append(method)
             if isinstance(method, SendDocument):
                 documents.append((method.document.filename, method.document.path.read_bytes()))
+            if isinstance(method, SendMessage):
+                return Message(message_id=100 + len(calls), date=clock, chat=chat, from_user=user,
+                               text=method.text)
             return True
 
         async def download(file_id, *, destination, seek):
@@ -208,8 +238,11 @@ def test_telegram_adapt_import(client, monkeypatch, mode):
                 assert "<script>alert(1)</script>" in card.text and card.parse_mode is None
             actions = [button for line in card.reply_markup.inline_keyboard for button in line]
             await click(next(button.callback_data for button in actions if "Marusya" in button.text))
-            assert "на 10 секунд" in calls[-1].text
+            assert isinstance(calls[-1], AnswerCallbackQuery) and "на 10 секунд" in calls[-1].text
             await click(next(button.callback_data for button in actions if "IMBA" in button.text))
+            await click(calls[-1].reply_markup.inline_keyboard[0][0].callback_data)
+            choices = [row[0] for row in calls[-1].reply_markup.inline_keyboard]
+            await click(next(button.callback_data for button in choices if "ZIP" in button.text))
             filename, payload = documents[0]
             assert filename == "CUSA13612_BLOODMONEY0_IMBA.zip"
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
@@ -218,14 +251,23 @@ def test_telegram_adapt_import(client, monkeypatch, mode):
                 assert archive.read("sce_sys/keystone") == files["keystone"]
                 assert archive.read("sce_sys/sce_icon0png1") == files["sce_icon0png1"]
             assert "Apollo Save Tool" in calls[-1].text and "USB" in calls[-1].text
-            await click(next(button.callback_data for button in actions if "очередь" in button.text))
-            target = calls[-1].reply_markup.inline_keyboard[0][0]
-            await click(target.callback_data)
-            assert "Сейв в очереди" in calls[-1].text
+            await click(next(button.callback_data for button in choices if "PS4" in button.text))
+            [manual] = calls[-1].reply_markup.inline_keyboard
+            await click(manual[0].callback_data)
+            reply = Message(message_id=100 + len(calls), date=clock, chat=chat, from_user=user, text="Ключ")
+            before = len(calls)
+            await message(text=KEY.hex(), reply_to_message=reply)
+            assert isinstance(calls[before], DeleteMessage)
+            assert "✅ Сейв поставлен" in calls[-1].text and "BLOODMONEY0" in calls[-1].text
+            assert all(KEY.hex() not in (getattr(call, "text", "") or "") for call in calls)
         finally:
             await bot.session.close()
 
     client.portal.call(exercise)
+    pending = client.get("/sync/restore/pending", headers=headers,
+                         params={"title_id": "CUSA13612", "ps4_user_id": 7}).json()
+    sealed = client.get(f"/sync/restore/{pending['id']}/package", headers=headers).content
+    assert unpack_encrypted(sealed)["profile"] == b"game payload"
     login(client, 42)
     data = client.get("/dashboard/api/imports").json()
     [package] = data["imports"]
@@ -235,3 +277,43 @@ def test_telegram_adapt_import(client, monkeypatch, mode):
     login(client, 99)
     assert client.get("/dashboard/api/imports").json()["imports"] == []
     assert client.post(url).status_code == 404
+
+
+def test_dashboard_import_uses_only_confirmed_target_recovery_key(client, monkeypatch):
+    from tests.test_recovery import KEY, NEW_ACCOUNT, packaged_save, register, unpack_encrypted
+    from tests.test_recovery_keys import OPTIONS, UPLOAD, device_ref, enable_secret
+
+    enable_secret(monkeypatch)
+    original = link_console(client, 42)
+    original_ref = device_ref(client, 42)
+    assert client.post(f"{OPTIONS}/devices/{original_ref}/enable").status_code == 204
+    assert client.post(UPLOAD, headers=original, content="f" * 64).status_code == 204
+
+    target = link_console(client, 42)
+    register(client, target, 7, NEW_ACCOUNT)
+    profile = client.get("/dashboard/api/imports").json()["targets"][0]
+    key_options = "/dashboard/api/adaptation/key-options"
+    assert client.get(key_options, params={"target": profile["id"]}).json() == {"has_stored_key": False}
+
+    donor = unpack_encrypted(packaged_save())
+    save = make_zip({"sce_sys/param.sfo": donor["sce_sys/param.sfo"], "data": b"import"})
+    imported = client.post("/dashboard/api/imports", content=save)
+    assert imported.status_code == 201, imported.text
+    endpoint = f"/dashboard/api/imports/{imported.json()['id']}/adapt"
+    params = {"profile": profile["id"], "action": "queue"}
+    consent = {"X-Use-Recovery-Kit": "1"}
+    assert client.post(endpoint, params=params, headers=consent).status_code == 404
+
+    target_ref = next(row["id"] for row in client.get(OPTIONS).json()["devices"] if row["id"] != original_ref)
+    assert client.post(f"{OPTIONS}/devices/{target_ref}/enable").status_code == 204
+    assert client.post(UPLOAD, headers=target, content=KEY.hex()).status_code == 204
+    assert client.get(key_options, params={"target": profile["id"]}).json() == {"has_stored_key": True}
+    assert client.post(endpoint, params=params).status_code == 400
+    assert client.post(endpoint, params=params, headers={**consent, "X-Save-Key": KEY.hex()}).status_code == 400
+    queued = client.post(endpoint, params=params, headers=consent)
+    assert queued.status_code == 200, queued.text
+    path = f"/sync/restore/{queued.json()['id']}/package"
+    assert client.get(path, headers=original).status_code == 404
+    sealed = client.get(path, headers=target)
+    assert unpack_encrypted(sealed.content)["data"] == b"import"
+    assert client.post(endpoint, params=params, headers=consent).status_code == 409

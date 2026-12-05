@@ -29,7 +29,7 @@ class RestoreJobs:
     async def pending_restore_job(self, device, title, profile):
         async with self.lock:
             return await self.one(
-                """SELECT restore_jobs.id, slot, save_id, console_profiles.account_id FROM restore_jobs
+                """SELECT restore_jobs.id, slot, save_id, package, console_profiles.account_id FROM restore_jobs
                    LEFT JOIN console_profiles USING(device_id, ps4_user_id)
                    WHERE restore_jobs.device_id=? AND title_id=? AND restore_jobs.ps4_user_id=?
                    AND status='queued' ORDER BY restore_jobs.id LIMIT 1""", (device, title, profile)
@@ -45,5 +45,5 @@ class RestoreJobs:
         async with self.transaction():
             return await self.one(
                 """UPDATE restore_jobs SET status=? WHERE id=? AND device_id=? AND status='queued'
-                   RETURNING package""", ("done" if success else "failed", job, device)
+                   RETURNING package, slot""", ("done" if success else "failed", job, device)
             )

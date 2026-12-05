@@ -66,7 +66,7 @@ class Profiles:
     async def profile_target(self, owner, console, profile):
         async with self.lock:
             rows = await self.connection.execute_fetchall(
-                """SELECT console_profiles.* FROM console_profiles JOIN devices USING(device_id)
+                """SELECT console_profiles.*, devices.console_name FROM console_profiles JOIN devices USING(device_id)
                    WHERE telegram_id=? AND api_token IS NOT NULL AND ps4_user_id=?""", (owner, profile)
             )
         return next((row for row in rows if console_key(row["device_id"]) == console), None)
