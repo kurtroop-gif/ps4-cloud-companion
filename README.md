@@ -248,7 +248,7 @@ make -C client host_test PYTHON="$(command -v python)"
 Для host-тестов нужны C-компилятор и libcurl с заголовками и `curl-config`.
 Тесты поднимают временный сервер и используют синтетические сейвы. Физическая
 PS4 и Telegram для этого прогона не требуются. Отдельно соберите PRX командой
-OpenOrbis выше. Статус релиза — в [ROADMAP.md](ROADMAP.md).
+OpenOrbis выше.
 
 ## Лицензия
 

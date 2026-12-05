@@ -3,6 +3,8 @@ __pycache__/
 storage/
 .venv/
 data/
+/AGENTS.md
+/ROADMAP.md
 
 /client/build/
 /client/cloud_companion.prx
