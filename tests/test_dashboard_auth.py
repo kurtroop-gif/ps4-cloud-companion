@@ -123,7 +123,14 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     [start] = request_bot(7, text="/start")
     labels = [key.text for row in start.reply_markup.keyboard for key in row]
     assert len(labels) == 6 and ADMIN not in labels and start.reply_markup.is_persistent
+    [help_reply] = request_bot(7, text="/help")
+    assert help_reply.text == start.text
+    assert start.parse_mode == "HTML" and start.link_preview_options.is_disabled
+    for item in ("https://companion.test/install", "AES-256-CTR", "USB", "/link &lt;КОД&gt;",
+                 "/saves", "/web", "/cheats", "/recovery", "/pro", "Free"):
+        assert item in start.text
     [start_admin] = request_bot(42, text="/start")
+    assert "Admin" in start_admin.text
     assert ADMIN in [key.text for row in start_admin.reply_markup.keyboard for key in row]
     [plan] = request_bot(7, text=PLAN)
     assert "Free" in plan.text and "500 МиБ" in plan.text

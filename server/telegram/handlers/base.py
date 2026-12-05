@@ -1,4 +1,5 @@
 import logging
+from html import escape
 
 import aiosqlite
 from aiogram import F, Router
@@ -7,13 +8,14 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    LinkPreviewOptions,
     Message,
 )
 
 from server.security import CODE_PATTERN
 from server.services.plans import plan_status
-from server.services.stars import offers
 from server.services.recovery import RECOVERY_KIT
+from server.services.stars import offers
 from server.telegram.handlers.recovery_keys import escrow_keyboard
 from server.telegram.handlers.stars import can_purchase, plan_text
 from server.telegram.keyboards import LINK, PLAN, WEB, menu
@@ -28,23 +30,28 @@ def build_base_router(state):
     router.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)
 
     @router.message(CommandStart())
-    async def start(message: Message):
-        status = await plan_status(state, message.from_user.id)
-        await message.answer(
-            plan_text(status) + "\n"
-            "Отправьте шестизначный код с экрана, чтобы привязать консоль. Команда /saves откроет список сохранений.",
-            reply_markup=menu(status.plan == "admin", show_pro=bool(offers(state.settings)) and can_purchase(status)),
-        )
-
     @router.message(Command("help"))
-    async def help_message(message: Message):
-        installer = state.settings.dashboard_base_url + "/install"
+    async def welcome(message: Message):
+        status = await plan_status(state, message.from_user.id)
+        installer = escape(state.settings.dashboard_base_url + "/install")
         await message.answer(
-            f"Установка Cloud Companion для PS4\n{installer}\n\n"
-            "Установите PKG через GoldHEN, запустите установщик и откройте игру. "
-            "Отправьте /link и код с экрана в этот чат. "
-            "/recovery — памятка по ключу, /saves — библиотека, /cheats — читы, /web — дашборд.",
-            parse_mode=None,
+            "<b>Cloud Companion для PS4</b>\n"
+            "Фоновые облачные бэкапы с E2E-шифрованием AES-256-CTR. "
+            "Смена региона и подготовка чужих сейвов к переподписи, AOB-портер читов GoldHEN "
+            "и перенос прогресса на новую PS4.\n\n"
+            "<b>Как начать</b>\n"
+            f'1. Откройте <a href="{installer}">страницу установки</a> в браузере PS4. '
+            "Скачайте PKG и установите его с USB через GoldHEN Package Installer.\n"
+            "2. Запустите установщик, затем игру. Отправьте сюда <code>/link &lt;КОД&gt;</code> с экрана PS4.\n"
+            "3. Откройте /recovery и сохраните резервную копию ключа.\n\n"
+            "<b>Команды</b>\n"
+            "/saves — сохранения · /web — дашборд\n"
+            "/cheats — читы и AOB · /recovery — ключ\n"
+            "/pro — покупка и продление Pro\n\n"
+            f"<b>{escape(plan_text(status))}</b>",
+            parse_mode="HTML",
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+            reply_markup=menu(status.plan == "admin", show_pro=bool(offers(state.settings)) and can_purchase(status)),
         )
 
     async def reply_to_pairing(message: Message, code: str):
