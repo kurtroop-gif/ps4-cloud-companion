@@ -63,6 +63,21 @@
 <p id="recovery-status" role="status"></p>
 </form>
 </dialog>
-<script>{{ dashboard_js }}</script>
+<dialog id="clean-zip-dialog" aria-labelledby="clean-zip-title">
+  <h2 id="clean-zip-title">📦 Скачать чистый ZIP</h2>
+  <form id="clean-zip-form">
+    <label id="clean-zip-cloud-option" hidden>
+      <input type="checkbox" id="clean-zip-cloud"> Использовать облачный ключ исходной PS4
+    </label>
+    <label>Ключ исходной PS4
+      <input type="password" id="clean-zip-key" autocomplete="off" spellcheck="false"
+             maxlength="64" pattern="[0-9a-fA-F]{64}" required>
+    </label>
+    <p id="clean-zip-status" role="status"></p>
+    <button type="submit">Скачать ZIP</button>
+    <button type="button" id="clean-zip-cancel">Отмена</button>
+  </form>
+</dialog>
+<script src="{{ dashboard_js_path }}" integrity="{{ dashboard_js_integrity }}"></script>
 </body>
 </html>

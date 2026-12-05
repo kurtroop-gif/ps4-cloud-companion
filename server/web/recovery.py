@@ -7,13 +7,15 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from starlette.requests import ClientDisconnect
 
+from server.api.file_response import TemporaryZipResponse
 from server.api.key_input import read_key_input
+from server.api.save_export import clean_zip_response
 from server.services.key_transfers import queue_key
 from server.services.adaptation import public_target
 from server.services.file_limits import limit_http_files
 from server.services.recovery import RECOVERY_KIT, recover_save
 from server.services.recovery_keys import escrow_available, escrow_devices, export_config, set_escrow
-from server.web.adaptation import TemporaryZipResponse
+from server.services.save_export import export_options
 from server.web.auth import WebUser
 from server.web.routes import ASSETS, CSS, WEB_ROOT, csp_hash
 
@@ -138,3 +140,15 @@ async def transfer(request: Request, user_id: WebUser, reference: str):
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
     finally:
         raw[:] = bytes(len(raw))
+
+
+@router.get("/dashboard/api/saves/{save_id}/clean-zip")
+async def clean_zip_options(request: Request, response: Response, user_id: WebUser, save_id: int):
+    response.headers["Cache-Control"] = "no-store"
+    return await export_options(request.app.state, user_id, save_id)
+
+
+@router.post("/dashboard/api/saves/{save_id}/clean-zip")
+async def clean_zip(request: Request, user_id: WebUser, save_id: int, use_stored: bool = False):
+    require_recovery_https(request)
+    return await clean_zip_response(request, user_id, save_id, use_stored=use_stored)

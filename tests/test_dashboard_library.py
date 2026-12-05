@@ -246,7 +246,9 @@ def test_dashboard_safe_download_and_telegram_subtitle_escaping(client, monkeypa
     login(client, 42)
     assert client.get("/dashboard/api/library").json()["saves"][0]["save_subtitle"] == subtitle
     html = client.get("/dashboard").text
-    assert subtitle not in html and "el.textContent = text" in html
+    script = client.get("/dashboard/assets/dashboard.js").text
+    assert subtitle not in html and subtitle not in script
+    assert "el.textContent = text" in script
     async def verify(send, files):
         [top] = await send(text="/saves")
         _, games = await send(data=top.reply_markup.inline_keyboard[0][0].callback_data)

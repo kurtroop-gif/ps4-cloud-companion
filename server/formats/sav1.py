@@ -94,13 +94,16 @@ class SaveArchive:
                 output.write(chunk)
                 size -= len(chunk)
 
-    def metadata(self, require_keystone=True):
+    def metadata(self, require_keystone=True, *, allow_root=False):
         matches = [
             key for key, entry in self.entries.items()
-            if not entry[3] and (key == "sce_sys/param.sfo" or key.endswith("/sce_sys/param.sfo"))
+            if not entry[3] and (
+                key == "sce_sys/param.sfo" or key.endswith("/sce_sys/param.sfo")
+                or (allow_root and key == "param.sfo")
+            )
         ]
         if len(matches) != 1:
-            raise SaveFormatError("Expected exactly one sce_sys/param.sfo")
+            raise SaveFormatError("Expected exactly one param.sfo")
         sfo_key = matches[0]
         keystone_key = sfo_key.removesuffix("param.sfo") + "keystone"
         keystone = self.entries.get(keystone_key)

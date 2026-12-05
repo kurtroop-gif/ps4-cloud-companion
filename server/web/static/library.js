@@ -78,7 +78,7 @@ function renderSave(save) {
     } catch (error) { showStatus(error.message, true); }
   });
   actions.append(download, pin, restore);
-  if (save.encrypted) actions.append(recoveryButton(save));
+  if (save.encrypted) actions.append(cleanZipButton(save), recoveryButton(save));
   item.append(label, actions);
   return item;
 }

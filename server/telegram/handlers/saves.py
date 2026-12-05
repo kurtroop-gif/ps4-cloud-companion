@@ -118,6 +118,7 @@ def saves_page(profile, game, key, page, game_page, rows):
         keys.append([button(f"⬇️ Скачать #{serial}", f"sv:d:{key}:{title}:{row['id']}"),
                      button(f"📲 На PS4 #{serial}", f"sv:r:{key}:{title}:{row['id']}")])
         if row["filename"].endswith(".ps4cs"):
+            keys.append([button(f"📦 Скачать чистый ZIP #{serial}", f"export:choose:{row['id']}")])
             keys.append([button(f"Перенести #{serial} на другую PS4", f"recovery:p:{row['id']}:0")])
     keys += pager(page, len(rows) > SAVE_PAGE, lambda n: f"sv:g:{key}:{title}:{n}:{game_page}")
     keys.append([button("⬅️ К играм", f"sv:p:{key}:{game_page}")])

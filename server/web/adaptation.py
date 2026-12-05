@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from starlette.formparsers import MultiPartException
 from starlette.requests import ClientDisconnect
 
+from server.api.file_response import TemporaryZipResponse
 from server.config import MAX_UPLOAD_SIZE
 from server.formats.archive_safety import SaveFormatError
 from server.formats.reregion import donor_keystone, resign_archive
@@ -19,25 +20,14 @@ from server.services.adaptation import (
     public_target,
     store_import,
 )
-from server.services.downloads import attachment_options
 from server.services.file_limits import limit_http_files
 from server.services.restore import publish_restore_package
 from server.web.auth import WebUser
 
-router = APIRouter()
 from server.web.upload_inputs import bounded_resign_body, write_resign_input
 
+router = APIRouter()
 
-class TemporaryZipResponse(FileResponse):
-    def __init__(self, path, directory, title, filename=None):
-        super().__init__(path, media_type="application/zip", **attachment_options(filename or f"{title}.zip"))
-        self.directory = directory
-
-    async def __call__(self, scope, receive, send):
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            self.directory.cleanup()
 
 @router.post("/dashboard/api/convert", response_class=FileResponse)
 async def convert(request: Request, source_title: str, target: str, user_id: WebUser):

@@ -24,20 +24,34 @@ PAGE_SIZE = 50
 WEB_ROOT = Path(__file__).parent
 ASSETS = WEB_ROOT / "static"
 CSS = "\n" + (ASSETS / "dashboard.css").read_text(encoding="utf-8")
-JS = "\n" + "".join((ASSETS / name).read_text(encoding="utf-8") for name in ("library.js", "recovery.js", "dashboard.js"))
-HTML = (WEB_ROOT / "templates" / "index.html").read_text(encoding="utf-8").replace(
-    "{{ dashboard_css }}", CSS
-).replace("{{ dashboard_js }}", JS)
+JS = "".join((ASSETS / name).read_text(encoding="utf-8") for name in (
+    "library.js", "recovery.js", "save_export.js", "dashboard.js",
+))
 
 
 def csp_hash(content):
     return "'sha256-" + base64.b64encode(hashlib.sha256(content.encode()).digest()).decode() + "'"
 
 
+JS_INTEGRITY = csp_hash(JS).strip("'")
+JS_PATH = "/dashboard/assets/dashboard.js"
+HTML = (WEB_ROOT / "templates" / "index.html").read_text(encoding="utf-8").replace(
+    "{{ dashboard_css }}", CSS
+).replace("{{ dashboard_js_path }}", JS_PATH).replace("{{ dashboard_js_integrity }}", JS_INTEGRITY)
+
+
+@router.get(JS_PATH, include_in_schema=False)
+async def dashboard_script():
+    return Response(JS, media_type="text/javascript", headers={
+        "Cache-Control": "no-cache",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 CSP = (
     "default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; "
     "frame-ancestors 'self' https://web.telegram.org; "
-    f"style-src {csp_hash(CSS)}; script-src {csp_hash(JS)}"
+    f"style-src {csp_hash(CSS)}; script-src '{JS_INTEGRITY}'"
 )
 
 @router.get("/dashboard", response_class=HTMLResponse)
