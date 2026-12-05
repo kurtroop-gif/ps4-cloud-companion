@@ -16,6 +16,7 @@ from server.services.file_limits import limit_http_files
 from server.services.recovery import RECOVERY_KIT, recover_save
 from server.services.recovery_keys import escrow_available, escrow_devices, export_config, set_escrow
 from server.services.save_export import export_options
+from server.services.restore import restore_queued_message
 from server.web.auth import WebUser
 from server.web.routes import ASSETS, CSS, WEB_ROOT, csp_hash
 
@@ -113,7 +114,7 @@ async def recover(request: Request, user_id: WebUser, save_id: int, profile: int
         result = await recover_save(request.app.state, user_id, save_id, profile, action, key, path,
                                     use_stored=use_stored)
         if action == "queue":
-            return {"id": result}
+            return {"id": result, "message": restore_queued_message("✅ Сейв поставлен в очередь новой PS4.")}
         response = TemporaryZipResponse(path, directory, "", filename=result)
         keep = True
         return response

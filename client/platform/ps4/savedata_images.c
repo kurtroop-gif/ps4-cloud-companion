@@ -57,9 +57,28 @@ void platform_savedata_root(char root[64], uint32_t user)
     snprintf(root, 64, "/user/home/%08x/savedata", (unsigned)user);
 }
 
-int platform_savedata_visit_apps(DirectoryVisitor visit, void *context)
+static int read_slot_stamp(const char *directory, const char *name, const char *suffix, SaveFileStamp *stamp)
 {
-    return platform_save_dirs("/user/appmeta", visit, context);
+    char path[PLATFORM_PATH_SIZE];
+    int n = snprintf(path, sizeof(path), "%s/%s%s", directory, name, suffix);
+    struct stat info;
+    if (n < 0 || (size_t)n >= sizeof(path) || platform_lstat(path, &info)
+        || !S_ISREG(info.st_mode) || info.st_size <= 0)
+        return -1;
+    stamp->size = (uint64_t)info.st_size;
+    stamp->modified = info.st_mtim;
+    return 0;
+}
+
+int platform_savedata_stat_slot(const char *root, const char *title, const char *slot, SaveSlotStamp *stamp)
+{
+    char directory[PLATFORM_PATH_SIZE], image[6 + 32];
+    int length = snprintf(directory, sizeof(directory), "%s/%s", root, title);
+    int written = snprintf(image, sizeof(image), "sdimg_%s", slot);
+    if (length < 0 || (size_t)length >= sizeof(directory) || written < 0 || (size_t)written >= sizeof(image))
+        return -1;
+    return read_slot_stamp(directory, image, "", &stamp->image)
+        || read_slot_stamp(directory, slot, ".bin", &stamp->key) ? -1 : 0;
 }
 
 int platform_savedata_visit_images(uint32_t user, const char *root, const char *title,
@@ -88,7 +107,8 @@ int platform_savedata_visit_images(uint32_t user, const char *root, const char *
         if (strncmp(name, "sdimg_", 6))
             continue;
         const char *slot = name + 6;
-        if (!*slot || strlen(slot) >= 32 || strpbrk(slot, "/\\:\r\n"))
+        if (!*slot || strlen(slot) >= 32 || !strncmp(slot, "sce_bu_", 7)
+            || !strcmp(slot, ".") || !strcmp(slot, "..") || strpbrk(slot, "/\\:\r\n"))
             continue;
         if (fingerprint_error) {
             char message[128];
@@ -97,13 +117,10 @@ int platform_savedata_visit_images(uint32_t user, const char *root, const char *
             platform_log(message);
             continue;
         }
-        char path[PLATFORM_PATH_SIZE];
-        int length = snprintf(path, sizeof(path), "%s/%s", directory, name);
-        struct stat info;
-        if (length < 0 || (size_t)length >= sizeof(path) || platform_lstat(path, &info)
-            || !S_ISREG(info.st_mode) || info.st_size <= 0)
+        SaveSlotStamp stamp;
+        if (platform_savedata_stat_slot(root, title, slot, &stamp))
             continue;
-        status = visit(context, slot, (uint64_t)info.st_size, info.st_mtim.tv_sec, info.st_mtim.tv_nsec);
+        status = visit(context, slot, &stamp);
         if (status)
             break;
     }

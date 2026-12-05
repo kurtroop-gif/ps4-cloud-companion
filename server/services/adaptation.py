@@ -19,7 +19,7 @@ from server.formats.ps4cs import SealedSave, recovery_key
 from server.formats.reregion import convert_save, resign_archive
 from server.models.devices import console_key
 from server.services.recovery_keys import escrow_available, load_key
-from server.services.restore import copy_path, publish_restore_package
+from server.services.restore import copy_path, publish_restore_package, restore_queued_message
 
 MAX_IMPORTS = 20
 SYSTEM_FILES = re.compile(r"(?:param\.sfo|keystone|[a-z0-9_]+\.png|sce_icon[0-9]+png[0-9]+)", re.I)
@@ -110,8 +110,9 @@ async def stored_key_available(state, owner, device):
 
 
 def queued_message(result):
-    return (f"✅ Сейв поставлен в очередь на PS4 ({result['console']}, слот {result['slot']}). "
-            "Запустите или перезапустите игру на консоли и дождитесь уведомления о загрузке.")
+    return restore_queued_message(
+        f"✅ Сейв поставлен в очередь на PS4 ({result['console']}, слот {result['slot']})."
+    )
 
 
 async def queue_adaptation(state, owner, source, output, row, title, slot, *, key_input, use_stored):

@@ -2,10 +2,12 @@
 
 #include "../platform.h"
 #include "../../core/sav1.h"
+#include "../../sync/restore.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -46,4 +48,15 @@ int platform_staging_file(const PlatformStaging *stage, char *path)
     int file = openat(parent, part, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
     close(parent);
     return file;
+}
+
+
+int platform_restore_startup_ready(void)
+{
+    const char *elapsed = getenv("COMPANION_MOCK_RESTORE_UPTIME");
+    if (!elapsed)
+        return 1;
+    const struct timespec start = {0};
+    const struct timespec now = {.tv_sec = strtol(elapsed, NULL, 10)};
+    return sync_elapsed(&start, &now, RESTORE_STARTUP_SECONDS);
 }

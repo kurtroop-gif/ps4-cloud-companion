@@ -3,8 +3,10 @@
 
 #include "../platform/platform.h"
 #include "../core/protocol.h"
+#include "save_schedule.h"
 
 #define RESTORE_RETRY (-3)
+
 
 typedef int (*RestoreApply)(void *context, const char *staged_directory, const char *title_id);
 

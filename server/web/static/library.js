@@ -68,13 +68,13 @@ function renderSave(save) {
       showStatus(error.message, true);
     } finally { pin.disabled = false; }
   });
-  const restore = node("button", "На PS4");
+  const restore = node("button", "📲 Отправить на PS4");
   restore.disabled = !save.ps4_user_id || !save.dir_name;
   restore.addEventListener("click", async () => {
     if (!window.confirm("Восстановить сохранение в исходный слот?")) return;
     try {
-      await request(api + "/saves/" + save.id + "/restore", {method:"POST"});
-      showStatus("Сохранение поставлено в очередь.");
+      const result = await request(api + "/saves/" + save.id + "/restore", {method:"POST"});
+      showStatus((await result.json()).message);
     } catch (error) { showStatus(error.message, true); }
   });
   actions.append(download, pin, restore);

@@ -66,6 +66,7 @@ int32_t module_start(int64_t args, const void *argp)
     (void)argp;
     if (worker_started)
         return 0;
+    platform_ps4_start_restore_clock();
     if (platform_ps4_prepare_dirs())
         return -1;
     platform_log("Starting Cloud Companion. Data and temporary directories ready.");

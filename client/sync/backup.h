@@ -7,7 +7,14 @@
 /* Root holds param.sfo and the regular files to back up. */
 int platform_backup(const PlatformConfig *config, UploadResult *result);
 
-int platform_backup_with_metadata(const PlatformConfig *config, const SfoMetadata *metadata,
-                                  UploadResult *result);
+typedef struct {
+    int fd;
+    size_t size;
+    SfoMetadata metadata;
+} BackupSpool;
+
+int platform_prepare_backup(const PlatformConfig *config, const SfoMetadata *provided, BackupSpool *spool);
+int platform_upload_backup(const PlatformConfig *config, BackupSpool *spool, UploadResult *result);
+void platform_discard_backup(BackupSpool *spool);
 
 #endif

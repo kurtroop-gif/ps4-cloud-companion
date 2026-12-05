@@ -137,5 +137,7 @@ int platform_restore_from_cloud(const PlatformConfig *config, uint64_t save_id,
 int platform_restore_job(const PlatformConfig *config, const RestoreJob *job,
                          const char *title, const char *root, RestoreApply apply, void *context)
 {
+    if (!platform_restore_startup_ready())
+        return RESTORE_RETRY;
     return restore_download(config, job->id, 1, job->save_id != 0, title, root, apply, context);
 }

@@ -320,6 +320,25 @@ typedef struct {
     const char *mount, *backup;
 } TestMount;
 
+static void test_restore_startup_window(void)
+{
+    const struct timespec start = {.tv_sec = 10, .tv_nsec = 500};
+    struct timespec now = {.tv_sec = 40, .tv_nsec = 499};
+    assert(!sync_elapsed(&start, &now, RESTORE_STARTUP_SECONDS));
+    ++now.tv_nsec;
+    assert(sync_elapsed(&start, &now, RESTORE_STARTUP_SECONDS));
+
+    const char *title = "CUSA11995";
+    const PlatformConfig config = {0};
+    const RestoreJob job = {.id = 1, .save_id = 1};
+    assert(!setenv("COMPANION_MOCK_RESTORE_UPTIME", "29", 1));
+    assert(platform_restore_job(&config, &job, title, NULL, NULL, NULL) == RESTORE_RETRY);
+    assert(!setenv("COMPANION_MOCK_RESTORE_UPTIME", "30", 1));
+    // After the window the same job proceeds to key validation.
+    assert(platform_restore_job(&config, &job, title, NULL, NULL, NULL) == -1);
+    assert(!unsetenv("COMPANION_MOCK_RESTORE_UPTIME"));
+}
+
 static int restore_fixture(void *context, const char *staged, const char *title_id)
 {
     TestMount *mount = context;
@@ -356,6 +375,7 @@ int main(int argc, char **argv)
         test_sfo();
         test_packer();
         test_sync_storage();
+        test_restore_startup_window();
         puts("AES-256-CTR, SHA-256, container, AOB, protocol, SFO, SAV1 and sync storage tests passed.");
     }
     return 0;

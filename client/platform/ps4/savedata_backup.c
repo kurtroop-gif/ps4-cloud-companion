@@ -18,45 +18,26 @@
 #include <orbis/libkernel.h>
 
 static int backup_mounted(const PlatformConfig *config, const Ps4SaveMount *mount, const char *title_id,
-                          const char *slot, const ConsoleProfile *profile, UploadResult *result)
+                          const char *slot, const ConsoleProfile *profile, BackupSpool *spool)
 {
     SfoMetadata *metadata = calloc(1, sizeof(*metadata));
     PlatformConfig *mounted = malloc(sizeof(*mounted));
     int status = -1;
     if (metadata && mounted) {
         ps4_fill_save_metadata(mount, title_id, slot, metadata);
-        if (profile)
-            metadata->profile = *profile;
+        metadata->profile = *profile;
+        if (metadata->account_id[0]) {
+            ps4_note_profile_account((int32_t)profile->id, metadata->account_id);
+            memcpy(metadata->profile.account_id, metadata->account_id, sizeof(metadata->profile.account_id));
+        }
         *mounted = *config;
         strcpy(mounted->backup_dir, mount->path);
-        platform_log_checkpoint("Packing and uploading mounted save");
-        status = platform_backup_with_metadata(mounted, metadata, result);
-        ps4_save_log_status("Pack and upload", status);
+        platform_log_checkpoint("Packing mounted save before unmount");
+        status = platform_prepare_backup(mounted, metadata, spool);
+        ps4_save_log_status("Pack mounted save", status);
     }
     free(mounted);
     free(metadata);
-    return status;
-}
-
-int platform_savedata_backup(const PlatformConfig *config, UploadResult *result)
-{
-    char title_id[10];
-    if (platform_savedata_current_title(title_id) || pthread_mutex_lock(&ps4_save_mount_lock))
-        return -1;
-    int status = -1;
-    Ps4SaveMount mount;
-    int32_t user = -1;
-    ConsoleProfile profile = {0};
-    int have_profile = !ps4_current_user(&user) && !ps4_read_profile(user, &profile);
-    if (!ps4_mount_slot(user, NULL, config->native_slot, NULL, 0, &mount)) {
-        status = backup_mounted(config, &mount, title_id, config->native_slot,
-                                have_profile ? &profile : NULL, result);
-        if (ps4_unmount_slot(&mount) < 0) {
-            platform_log("SaveData unmount failed.");
-            status = -1;
-        }
-    }
-    pthread_mutex_unlock(&ps4_save_mount_lock);
     return status;
 }
 
@@ -66,19 +47,27 @@ int platform_savedata_backup_title(const PlatformConfig *config, const ConsolePr
     if (pthread_mutex_lock(&ps4_save_mount_lock))
         return -1;
     Ps4SaveMount mount;
+    BackupSpool spool = {.fd = -1};
     int status = ps4_mount_slot((int32_t)profile->id, fingerprint ? title_id : NULL, slot, fingerprint, 0, &mount);
     char message[128];
     snprintf(message, sizeof(message), "Save sync user %08x mount %s/%s: 0x%08x",
              (unsigned)profile->id, title_id, slot, (unsigned)status);
     platform_log(message);
     if (!status) {
-        UploadResult result;
-        status = backup_mounted(config, &mount, title_id, slot, profile, &result);
+        status = backup_mounted(config, &mount, title_id, slot, profile, &spool);
         if (ps4_unmount_slot(&mount) < 0) {
             platform_log("SaveData: read-only unmount failed; stopping automatic sync");
             status = -2;
         }
     }
     pthread_mutex_unlock(&ps4_save_mount_lock);
+    if (!status) {
+        UploadResult result;
+        status = platform_upload_backup(config, &spool, &result);
+        ps4_save_log_status("Upload after SaveData unmount", status);
+        if (status)
+            status = -1;
+    }
+    platform_discard_backup(&spool);
     return status;
 }

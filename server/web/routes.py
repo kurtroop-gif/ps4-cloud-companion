@@ -15,7 +15,7 @@ from server.services.accounts import list_accounts, require_access
 from server.services.file_limits import limit_http_files
 from server.services.library import download_save, grouped_library
 from server.services.plans import change_plan, effective_plan, game_limit, plan_status
-from server.services.restore import enqueue_cloud
+from server.services.restore import enqueue_cloud, restore_queued_message
 from server.web.auth import WebUser, session_owner
 
 router = APIRouter()
@@ -180,4 +180,4 @@ async def pin(request: Request, save_id: int, pinned: bool, user_id: WebUser):
 @router.post("/dashboard/api/saves/{save_id}/restore", status_code=201)
 async def restore_save(request: Request, save_id: int, user_id: WebUser):
     limit_http_files(request, user_id)
-    return {"id": await enqueue_cloud(request.app.state, user_id, save_id)}
+    return {"id": await enqueue_cloud(request.app.state, user_id, save_id), "message": restore_queued_message()}

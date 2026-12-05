@@ -8,7 +8,7 @@ COMMON_FLAGS := -std=c11 -O2 $(WARNINGS) -DAES256=1 -DCBC=0 -DECB=0 -DCTR=1
 CORE := core/aob.c core/aob_porter.c core/config.c core/crypto.c core/protocol.c core/sfo.c core/sav1.c \
         core/vendor/tiny-aes/aes.c core/vendor/sha256/sha256.c
 NET := net/http.c net/pairing.c net/profiles.c net/recovery_key.c net/uploads.c net/restore.c net/catalog.c
-SYNC := sync/backup.c sync/cheats.c sync/restore.c sync/safety_net_rules.c sync/sync_state.c sync/key_transfer.c
+SYNC := sync/backup.c sync/save_schedule.c sync/cheats.c sync/restore.c sync/safety_net_rules.c sync/sync_state.c sync/key_transfer.c
 COMMON := $(CORE) $(NET) $(SYNC) platform/config_file.c platform/config_migration.c platform/save_file.c platform/text_file.c
 HEADERS := $(wildcard core/*.h core/vendor/*/*.h net/*.h sync/*.h platform/*.h platform/ps4/*.h)
 HOST_BACKEND := $(wildcard platform/linux_mock/*.c)
@@ -49,7 +49,7 @@ cloud_companion.prx: $(PS4_OBJECTS) Makefile | check_toolchain
 	$(PS4_LD) -m elf_x86_64 -pie --entry=module_start --init=module_start --fini=module_stop \
 	    --script "$(OO_PS4_TOOLCHAIN)/link.x" --eh-frame-hdr \
 	    -L"$(OO_PS4_TOOLCHAIN)/lib" -o build/ps4/cloud_companion.elf $(PS4_OBJECTS) \
-	    -lSceLibcInternal -lkernel -lc -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceRandom -lSceSaveData -lSceUserService
+	    -lSceLibcInternal -lkernel -lc -lSceSysmodule -lSceNet -lSceSsl -lSceHttp -lSceRandom -lSceUserService
 	"$(OO_PS4_TOOLCHAIN)/bin/linux/create-fself" --in build/ps4/cloud_companion.elf \
 	    --out build/ps4/cloud_companion.oelf --lib $@ --paid 0x3800000000000011
 

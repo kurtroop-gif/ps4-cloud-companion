@@ -64,7 +64,7 @@ recoveryForm.addEventListener("submit", async event => {
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
     recoveryDialog.close();
-    showStatus(action === "queue" ? "Сохранение поставлено в очередь новой PS4." : "ZIP готов.");
+    showStatus(action === "queue" ? (await response.json()).message : "ZIP готов.");
   } catch (error) {
     get("recovery-status").textContent = error.message;
   } finally {

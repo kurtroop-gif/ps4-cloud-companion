@@ -5,6 +5,7 @@
 #include "queue.h"
 #include "key_transfer.h"
 #include "scan.h"
+#include "save_schedule.h"
 #include "../core/crypto.h"
 
 #include <errno.h>
@@ -14,11 +15,26 @@
 
 enum {
     WORKER_STARTUP_DELAY = 15,
-    SAVEDATA_RETRY_SECONDS = 3,
     SYNC_INTERVAL_SECONDS = 15,
     SAVE_SCAN_INTERVAL_SECONDS = 60,
     RECOVERY_KEY_PROBE_SECONDS = 60,
 };
+
+static int write_restore_marker(void *context, FILE *output)
+{
+    (void)context;
+    return fputs("restore cooldown\n", output) == EOF ? -1 : 0;
+}
+
+static void resume_backup_delay(const char *marker, struct timespec *next_scan)
+{
+    struct stat info;
+    if (platform_lstat(marker, &info) || !S_ISREG(info.st_mode) || platform_monotonic(next_scan))
+        return;
+    time_t now = time(NULL);
+    next_scan->tv_sec += now == (time_t)-1 ? BACKUP_AFTER_RESTORE_SECONDS
+        : sync_backup_cooldown_remaining(now, info.st_mtim.tv_sec);
+}
 
 static int wait_tick(const atomic_bool *stopping, unsigned seconds)
 {
@@ -177,17 +193,6 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
         platform_notify("Cloud Companion: backup key setup failed. Check companion.log.");
     }
 
-    if (!config->restore_save_id[0] && (config->backup_dir[0] || config->native_slot[0])
-        && !atomic_load(stopping)) {
-        UploadResult result;
-        int status = config->native_slot[0] ? platform_savedata_backup(config, &result)
-                                           : platform_backup(config, &result);
-        char message[96];
-        snprintf(message, sizeof(message), "Startup backup %s (status %d)",
-                 status ? "failed" : "uploaded", status);
-        platform_log(message);
-    }
-
     if (config->text_dump[0] && !atomic_load(stopping))
         platform_port_configured_dump(config);
 
@@ -201,11 +206,18 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
     size_t previous_count = SIZE_MAX;
     int registration_pending = 1, scan_report_pending = 1, sync_halted = 0;
     int announced_queue_ready = 0;
-    int configured_restore_attempted = 0;
+    int configured_restore_attempted = 0, folder_backup_attempted = 0;
     char title_id[10];
     const int known_title = !platform_savedata_current_title(title_id);
     time_t next_key_probe = 0;
-    struct timespec next_scan = {0};
+    struct timespec next_scan = {0}, last_mount = {0};
+    char restore_marker[PLATFORM_PATH_SIZE + 32];
+    int marker_length = snprintf(restore_marker, sizeof(restore_marker), "%s/restore.cooldown", staging_root);
+    if (marker_length < 0 || (size_t)marker_length >= sizeof(restore_marker)) {
+        free(rosters);
+        return;
+    }
+    resume_backup_delay(restore_marker, &next_scan);
     while (!atomic_load(stopping)) {
         struct timespec now;
         if (sync_configured && !platform_monotonic(&now) && now.tv_sec >= next_key_probe) {
@@ -230,38 +242,24 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
             registration_pending = 1;
             scan_report_pending = 1;
         }
-        int32_t foreground = -1;
-        if (known_title && !sync_halted && !atomic_load(stopping))
-            sync_halted = platform_savedata_probe_account(title_id, &foreground) == -2;
-        if (!sync_halted && platform_savedata_ready_for(foreground, 0)
-            && !platform_savedata_ready_for(foreground, SAVEDATA_STARTUP_GRACE)) {
-            platform_log_checkpoint("Restore: waiting within current worker cycle for SaveData startup grace");
-            int grace_wait_complete = 1;
-            while (platform_savedata_ready_for(foreground, 0)
-                   && !platform_savedata_ready_for(foreground, SAVEDATA_STARTUP_GRACE)) {
-                if (!wait_tick(stopping, 1)) {
-                    grace_wait_complete = 0;
-                    break;
-                }
-            }
-            if (!grace_wait_complete)
-                break;
-        }
-        int network_ready = !sync_halted && !atomic_load(stopping)
-            && (!known_title || platform_savedata_ready_for(foreground, SAVEDATA_STARTUP_GRACE));
-        if (known_title && network_ready) {
+        int32_t foreground;
+        int have_foreground = !platform_savedata_foreground_user(&foreground);
+        int network_ready = !sync_halted && !atomic_load(stopping) && (!known_title || have_foreground);
+        int restore_attempted = 0;
+        if (known_title && network_ready && platform_restore_startup_ready()) {
             if (!announced_queue_ready) {
-                platform_log_checkpoint("Restore: startup grace elapsed for foreground profile");
+                platform_log_checkpoint("Restore: 30-second PRX startup window elapsed");
                 announced_queue_ready = 1;
             }
             if (config->restore_save_id[0]) {
                 if (!configured_restore_attempted && platform_savedata_restore_ready(foreground)) {
                     configured_restore_attempted = 1;
+                    restore_attempted = 1;
                     if (restore_configured_save(config_path, staging_root, config))
                         platform_notify("Cloud Companion restore failed.");
                 }
             } else {
-                sync_restore_pending(config, title_id, foreground, staging_root);
+                restore_attempted = sync_restore_pending(config, title_id, foreground, staging_root);
             }
         }
         if (count && registration_pending && network_ready && !atomic_load(stopping)) {
@@ -271,17 +269,32 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
             platform_log(message);
             registration_pending = status != 204;
         }
+        if (restore_attempted) {
+            if (platform_monotonic(&now))
+                break;
+            sync_delay_backups(&next_scan, &now);
+            if (platform_publish_text(restore_marker, ".XXXXXX", 0, write_restore_marker, NULL))
+                platform_log_checkpoint("Restore: cooldown active; could not persist it for the next launch");
+            platform_log_checkpoint("Restore: deferring backup mounts for at least 90 seconds");
+        }
         if (sync_configured && network_ready && count && !platform_monotonic(&now)
-            && (now.tv_sec > next_scan.tv_sec
-                || (now.tv_sec == next_scan.tv_sec && now.tv_nsec >= next_scan.tv_nsec))) {
+            && sync_backup_ready(&now, &next_scan, platform_savedata_startup_elapsed(BACKUP_STARTUP_SECONDS),
+                                 restore_attempted)) {
             next_scan = now;
             next_scan.tv_sec += SAVE_SCAN_INTERVAL_SECONDS;
+            if (!folder_backup_attempted && !config->restore_save_id[0]
+                && config->backup_dir[0] && !config->native_slot[0] && !atomic_load(stopping)) {
+                folder_backup_attempted = 1;
+                UploadResult result;
+                int status = platform_backup(config, &result);
+                platform_log(status ? "Startup folder backup failed" : "Startup folder backup uploaded");
+            }
             for (size_t i = 0; !sync_halted && i < count && !atomic_load(stopping); ++i)
-                sync_halted = sync_scan_profile(config, state_path, &profiles[i], stopping, scan_report_pending) == -2;
+                sync_halted = sync_scan_profile(config, state_path, &profiles[i], stopping,
+                                                scan_report_pending, &last_mount) == -2;
             scan_report_pending = 0;
         }
-        // Probe game initialization sooner without increasing steady-state HTTP traffic.
-        if (!wait_tick(stopping, known_title && !network_ready && !sync_halted ? SAVEDATA_RETRY_SECONDS : SYNC_INTERVAL_SECONDS))
+        if (!wait_tick(stopping, SYNC_INTERVAL_SECONDS))
             break;
     }
     free(rosters);

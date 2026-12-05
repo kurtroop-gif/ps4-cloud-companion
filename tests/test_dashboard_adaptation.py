@@ -78,6 +78,7 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
                          headers={"X-Save-Key": KEY.hex()})
     assert queued.status_code == 200, queued.text
     assert "слот Slot.0" in queued.json()["message"]
+    assert "Запустите эту игру" in queued.json()["message"]
     job_id = queued.json()["id"]
     pending = "/sync/restore/pending"
     selector = {"title_id": TARGET, "ps4_user_id": 7}
@@ -102,7 +103,8 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
         assert resign_sfo(changed)["account_id"] == account
         assert len(changed) == len(make_account_sfo()) and changed[:20] == make_account_sfo()[:20]
     assert client.post(path + "/ack?success=true", headers=headers).status_code == 204
-    assert notifications == [(42, "✅ Сейв загружен на PS4 (слот Slot.0).")]
+    assert notifications == [(42, "✅ Сейв загружен на PS4 (слот Slot.0).\n"
+                              "Теперь можно запускать игру — слот готов к загрузке.")]
     second = client.post("/dashboard/api/resign", params=queue_params, content=archive,
                          headers={"X-Save-Key": KEY.hex()})
     assert second.status_code == 200

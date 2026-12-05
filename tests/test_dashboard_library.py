@@ -308,8 +308,9 @@ def test_telegram_save_tree_branch_download_and_ownership(client, monkeypatch):
         assert find_save_button(more, "◀️")
         _, previous = await send(data=find_save_button(more, "⬅️ К играм").callback_data)
         assert any(f"({title})" in row[0].text for row in previous.reply_markup.inline_keyboard)
-        [queued] = await send(data=find_save_button(saves, "📲 На PS4 #1").callback_data)
-        assert "поставлено в очередь" in queued.text
+        callback_ack, queued = await send(data=find_save_button(saves, "📲 На PS4 #1").callback_data)
+        assert isinstance(callback_ack, AnswerCallbackQuery)
+        assert "поставлен в очередь" in queued.text and "Запустите эту игру" in queued.text
         await send(data=find_save_button(more, "⬇️ Скачать #6").callback_data)
         assert files[-1][1] == next(iter(content.values()))
         await send(data=archive_button.callback_data)

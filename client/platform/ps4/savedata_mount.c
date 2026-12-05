@@ -12,7 +12,6 @@
 #include <unistd.h>
 
 #include <orbis/SaveData.h>
-#include <orbis/Sysmodule.h>
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
@@ -37,21 +36,7 @@ void ps4_save_log_status(const char *operation, int32_t status)
     platform_log_checkpoint(line);
 }
 
-int ps4_load_save_data(void)
-{
-    static int loaded;
-    if (!loaded) {
-        platform_log_checkpoint("Loading libSceSaveData");
-        int32_t status = (int32_t)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_SAVE_DATA);
-        ps4_save_log_status("libSceSaveData load", status);
-        if (status < 0)
-            return status;
-        loaded = 1;
-    }
-    return 0;
-}
-
-static int call_mount(int32_t user, const OrbisSaveDataDirName *name, const char *title_id,
+static int call_mount(const Ps4SaveDataApi *api, int32_t user, const OrbisSaveDataDirName *name, const char *title_id,
                       const char *fingerprint, int write, MountResult *result)
 {
     memset(result, 0, sizeof(*result));
@@ -63,11 +48,11 @@ static int call_mount(int32_t user, const OrbisSaveDataDirName *name, const char
         request.dirName = name;
         request.mountMode = write ? ORBIS_SAVE_DATA_MOUNT_MODE_RDWR : ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY;
         if (write == 2) {
-            request.mountMode |= ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2;
+            request.mountMode |= ORBIS_SAVE_DATA_MOUNT_MODE_CREATE2 | ORBIS_SAVE_DATA_MOUNT_MODE_COPY_ICON;
             request.blocks = 1024;
         }
         platform_log_checkpoint(write ? "Calling sceSaveDataMount2 RDWR" : "Calling sceSaveDataMount2 read-only");
-        status = sceSaveDataMount2(&request, &result->value);
+        status = api->mount2(&request, &result->value);
         ps4_save_log_status("sceSaveDataMount2", status);
     } else {
         OrbisSaveDataMount request;
@@ -86,7 +71,7 @@ static int call_mount(int32_t user, const OrbisSaveDataDirName *name, const char
         request.dirName = name->data;
         request.mountMode = ORBIS_SAVE_DATA_MOUNT_MODE_RDONLY;
         platform_log_checkpoint("Calling sceSaveDataMount read-only");
-        status = sceSaveDataMount(&request, &result->value);
+        status = api->mount(&request, &result->value);
         ps4_save_log_status("sceSaveDataMount", status);
     }
     return status;
@@ -95,7 +80,7 @@ static int call_mount(int32_t user, const OrbisSaveDataDirName *name, const char
 int ps4_unmount_slot(Ps4SaveMount *mount)
 {
     platform_log_checkpoint("Calling sceSaveDataUmount");
-    int32_t status = sceSaveDataUmount(&mount->point);
+    int32_t status = mount->api.unmount(&mount->point);
     ps4_save_log_status("sceSaveDataUmount", status);
     return status;
 }
@@ -112,11 +97,11 @@ int ps4_mount_slot(int32_t user, const char *title_id, const char *slot, const c
     memcpy(name.data, slot, length);
     if (user < 0 && ps4_current_user(&user))
         return -1;
-    int32_t status = ps4_load_save_data();
+    int32_t status = ps4_resolve_save_data(&mount->api);
     if (status)
         return status;
     MountResult result;
-    status = call_mount(user, &name, title_id, fingerprint, write, &result);
+    status = call_mount(&mount->api, user, &name, title_id, fingerprint, write, &result);
     if (status < 0)
         return status;
     memcpy(mount->point.data, result.value.mountPathName, sizeof(mount->point.data));

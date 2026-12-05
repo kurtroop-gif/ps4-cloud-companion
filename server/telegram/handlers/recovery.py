@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, ForceReply, FSInputFile, Message
 from fastapi import HTTPException
 
 from server.services.recovery import RECOVERY_KIT, encrypted_save, recover_save
+from server.services.restore import restore_queued_message
 from server.telegram.handlers.recovery_keys import escrow_keyboard
 from server.telegram.handlers.saves import button, markup, pager, short
 
@@ -40,7 +41,7 @@ def build_recovery_router(state):
                 result = await recover_save(state, owner, save_id, profile, action, key, path,
                                             use_stored=use_stored)
                 if action == "queue":
-                    await message.answer("Сохранение поставлено в очередь новой PS4.")
+                    await message.answer(restore_queued_message("✅ Сейв поставлен в очередь новой PS4."), parse_mode=None)
                 else:
                     await message.answer_document(FSInputFile(path, filename=result))
         except HTTPException as exc:

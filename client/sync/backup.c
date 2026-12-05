@@ -101,8 +101,7 @@ static int walk_root(void *context, PackerFile visit, void *visitor)
     return platform_walk_entries(fd, root->path, walk_entry, &walk);
 }
 
-int platform_backup_with_metadata(const PlatformConfig *config, const SfoMetadata *provided,
-                                  UploadResult *result)
+int platform_prepare_backup(const PlatformConfig *config, const SfoMetadata *provided, BackupSpool *prepared)
 {
     uint8_t key[PS4CS_KEY_SIZE], iv[PS4CS_IV_SIZE];
     uint8_t *scratch = NULL;
@@ -145,11 +144,9 @@ int platform_backup_with_metadata(const PlatformConfig *config, const SfoMetadat
         goto done;
     }
     platform_log("Backup: encrypted container ready for upload");
-    free(scratch);
-    scratch = NULL;
-    FileStream stream = {.fd = spool};
-    result_code = companion_upload_source(config->base_url, config->api_token, metadata.title_id,
-                                          metadata.title, stream_read, &stream, size, &spool, &metadata, result);
+    *prepared = (BackupSpool){.fd = spool, .size = size, .metadata = metadata};
+    spool = -1;
+    result_code = 0;
 done:
     for (size_t i = 0; i < sizeof(key); ++i)
         ((volatile uint8_t *)key)[i] = 0;
@@ -163,7 +160,27 @@ done:
     return result_code;
 }
 
+int platform_upload_backup(const PlatformConfig *config, BackupSpool *spool, UploadResult *result)
+{
+    FileStream stream = {.fd = spool->fd};
+    return companion_upload_source(config->base_url, config->api_token, spool->metadata.title_id,
+                                   spool->metadata.title, stream_read, &stream, spool->size,
+                                   &spool->fd, &spool->metadata, result);
+}
+
+void platform_discard_backup(BackupSpool *spool)
+{
+    if (spool->fd >= 0)
+        platform_close_file(spool->fd, 0);
+    spool->fd = -1;
+}
+
 int platform_backup(const PlatformConfig *config, UploadResult *result)
 {
-    return platform_backup_with_metadata(config, NULL, result);
+    BackupSpool spool = {.fd = -1};
+    int status = platform_prepare_backup(config, NULL, &spool);
+    if (!status)
+        status = platform_upload_backup(config, &spool, result);
+    platform_discard_backup(&spool);
+    return status;
 }

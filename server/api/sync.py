@@ -62,10 +62,13 @@ async def acknowledge(request: Request, device: Device, job_id: int, success: bo
     if job["package"]:
         (state.storage / ".restore" / job["package"]).unlink(missing_ok=True)
     bot = getattr(state, "restore_notification_bot", None)
-    if bot and (job["package"] or "").endswith(ENCRYPTED_PACKAGE_SUFFIX):
+    if bot:
         status = "✅ Сейв загружен на PS4" if success else "Не удалось загрузить сейв на PS4"
+        message = f"{status} (слот {job['slot']})."
+        if success:
+            message += "\nТеперь можно запускать игру — слот готов к загрузке."
         try:
             with anyio.move_on_after(3):
-                await bot.send_message(device["telegram_id"], f"{status} (слот {job['slot']}).", parse_mode=None)
+                await bot.send_message(device["telegram_id"], message, parse_mode=None)
         except TelegramAPIError:
             pass

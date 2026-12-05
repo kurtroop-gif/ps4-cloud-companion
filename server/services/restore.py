@@ -14,6 +14,17 @@ from server.services.network import is_lan_ip
 
 ENCRYPTED_PACKAGE_SUFFIX = ".ps4cs"
 
+RESTORE_START_HINT = (
+    "⚠️ Если целевая игра открыта, полностью закройте её. Запустите эту игру на выбранной PS4 "
+    "под нужным профилем и дождитесь уведомления о загрузке (~30–60 сек). "
+    "Затем откройте меню загрузки сохранений."
+)
+
+
+def restore_queued_message(summary="✅ Сейв поставлен в очередь на PS4."):
+    return f"{summary}\n\n{RESTORE_START_HINT}"
+
+
 SLOT = re.compile(r"[A-Za-z0-9_. -]{1,31}")
 
 

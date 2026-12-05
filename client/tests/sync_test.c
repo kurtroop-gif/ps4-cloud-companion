@@ -2,6 +2,7 @@
 
 #include "../sync/key_transfer.h"
 #include "../sync/safety_net_rules.h"
+#include "../sync/save_schedule.h"
 #include "../sync/sync_state.h"
 
 #include <assert.h>
@@ -98,31 +99,78 @@ static void test_recovery_transfer(void)
     assert(!unlink(config_path) && !rmdir(directory));
 }
 
+static int test_mount(void *context)
+{
+    ++*(int *)context;
+    return 0;
+}
+
+static void test_backup_schedule(void)
+{
+    assert(sync_backup_cooldown_remaining(90, 0) == 1);
+    assert(sync_backup_cooldown_remaining(91, 0) == 0);
+    assert(sync_backup_cooldown_remaining(50, 10) == 51);
+    assert(sync_backup_cooldown_remaining(9, 10) == 90);
+    const struct timespec start = {.tv_sec = 10, .tv_nsec = 200};
+    struct timespec next_scan = {0};
+    struct timespec now = {.tv_sec = 70, .tv_nsec = 199};
+    assert(!sync_backup_ready(&now, &next_scan, sync_elapsed(&start, &now, BACKUP_STARTUP_SECONDS), 0));
+    ++now.tv_nsec;
+    assert(sync_backup_ready(&now, &next_scan, sync_elapsed(&start, &now, BACKUP_STARTUP_SECONDS), 0));
+    assert(!sync_backup_ready(&now, &next_scan, 1, 1));
+    sync_delay_backups(&next_scan, &now);
+    now.tv_sec += 89;
+    assert(!sync_backup_ready(&now, &next_scan, 1, 0));
+    ++now.tv_sec;
+    assert(sync_backup_ready(&now, &next_scan, 1, 0));
+    struct timespec recently_mounted = {.tv_sec = now.tv_sec - 3, .tv_nsec = now.tv_nsec + 1};
+    assert(!sync_elapsed(&recently_mounted, &now, BACKUP_MOUNT_INTERVAL_SECONDS));
+    ++now.tv_nsec;
+    assert(sync_elapsed(&recently_mounted, &now, BACKUP_MOUNT_INTERVAL_SECONDS));
+}
+
 void test_sync_storage(void)
 {
     test_cloud_migration();
     test_recovery_transfer();
+    test_backup_schedule();
     PlatformConfig config = {.base_url = "https://companion.example", .api_token = "fixture"};
     ConsoleProfile profile = {.id = 1};
     char first[SYNC_STATE_LINE_SIZE], changed[SYNC_STATE_LINE_SIZE], other[SYNC_STATE_LINE_SIZE];
-    sync_state_record(first, &config, &profile, "CUSA00123", "A", "native", 20, 100, 0);
+    SaveSlotStamp stamp = {.image = {.size = 20, .modified = {.tv_sec = 100}},
+                           .key = {.size = 96, .modified = {.tv_sec = 100}}};
+    sync_state_record(first, &config, &profile, "CUSA00123", "A", &stamp);
     assert(!strncmp(first, "00000001:CUSA00123:A ", 21));
     assert(!strstr(first, config.api_token));
-    sync_state_record(changed, &config, &profile, "CUSA00123", "A", "native", 20, 101, 0);
+    stamp.image.modified.tv_nsec++;
+    sync_state_record(changed, &config, &profile, "CUSA00123", "A", &stamp);
     profile.id = 2;
-    sync_state_record(other, &config, &profile, "CUSA00123", "A", "native", 20, 100, 0);
+    sync_state_record(other, &config, &profile, "CUSA00123", "A", &stamp);
 
     char path[] = "/tmp/ps4cc-sync-test.XXXXXX";
     int fd = mkstemp(path);
     assert(fd >= 0 && !close(fd));
     assert(!sync_state_matches(path, first));
-    assert(!sync_state_write(path, first));
+    int mounts = 0;
+    assert(sync_backup_if_changed(path, first, test_mount, &mounts) == 1);
+    assert(sync_backup_if_changed(path, first, test_mount, &mounts) == 0 && mounts == 1);
     assert(!sync_state_write(path, other));
     assert(sync_state_matches(path, first) == 1);
-    assert(!sync_state_write(path, changed));
+    assert(sync_backup_if_changed(path, changed, test_mount, &mounts) == 1 && mounts == 2);
     assert(!sync_state_matches(path, first));
     assert(sync_state_matches(path, changed) == 1);
     assert(sync_state_matches(path, other) == 1);
+    profile.id = 1;
+    stamp.key.modified.tv_sec++;
+    sync_state_record(changed, &config, &profile, "CUSA00123", "A", &stamp);
+    assert(sync_backup_if_changed(path, changed, test_mount, &mounts) == 1 && mounts == 3);
+    assert(sync_backup_if_changed(path, changed, test_mount, &mounts) == 0 && mounts == 3);
+    stamp.image.size++;
+    sync_state_record(changed, &config, &profile, "CUSA00123", "A", &stamp);
+    assert(sync_backup_if_changed(path, changed, test_mount, &mounts) == 1 && mounts == 4);
+    stamp.key.size++;
+    sync_state_record(changed, &config, &profile, "CUSA00123", "A", &stamp);
+    assert(sync_backup_if_changed(path, changed, test_mount, &mounts) == 1 && mounts == 5);
     assert(!unlink(path));
 
     Replacement fixture = {0};

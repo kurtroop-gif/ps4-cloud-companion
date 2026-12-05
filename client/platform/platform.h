@@ -89,28 +89,33 @@ int platform_staging_file(const PlatformStaging *stage, char *path);
 void platform_staging_close(PlatformStaging *stage);
 
 /* SaveData operations. Native SDK handles and structs stay in the backend. */
-enum { SAVEDATA_STARTUP_GRACE = 15 };
-typedef int (*SaveSlotVisitor)(void *context, const char *slot, time_t mtime, uint64_t blocks);
-typedef int (*SaveImageVisitor)(void *context, const char *slot, uint64_t size, time_t mtime, long nanoseconds);
+typedef struct {
+    uint64_t size;
+    struct timespec modified;
+} SaveFileStamp;
+typedef struct {
+    SaveFileStamp image;
+    SaveFileStamp key;
+} SaveSlotStamp;
+typedef int (*SaveImageVisitor)(void *context, const char *slot, const SaveSlotStamp *stamp);
 typedef struct {
     int32_t user;
     const RestoreJob *job;
 } PlatformQueuedRestore;
 
 int platform_savedata_current_title(char title_id[10]);
+int platform_restore_startup_ready(void);
+int platform_savedata_startup_elapsed(unsigned seconds);
 size_t platform_savedata_profiles(ConsoleProfile profiles[CONSOLE_PROFILE_LIMIT]);
-int platform_savedata_probe_account(const char *title_id, int32_t *foreground);
+int platform_savedata_foreground_user(int32_t *foreground);
 uint64_t platform_profile_account(int32_t user);
-int platform_savedata_ready_for(int32_t user, unsigned seconds);
 int platform_savedata_restore_ready(int32_t user);
-int platform_savedata_visit_slots(int32_t user, const char *title, SaveSlotVisitor visit, void *context, int report);
 void platform_savedata_root(char root[64], uint32_t user);
-int platform_savedata_visit_apps(DirectoryVisitor visit, void *context);
 int platform_savedata_fingerprint(const char *title, char fingerprint[65]);
+int platform_savedata_stat_slot(const char *root, const char *title, const char *slot, SaveSlotStamp *stamp);
 int platform_savedata_visit_images(uint32_t user, const char *root, const char *title,
                                    int fingerprint_error, int report, const atomic_bool *stopping,
                                    SaveImageVisitor visit, void *context);
-int platform_savedata_backup(const PlatformConfig *config, UploadResult *result);
 int platform_savedata_backup_title(const PlatformConfig *config, const ConsoleProfile *profile,
                                   const char *title, const char *slot, const char *fingerprint);
 int platform_apply_cloud_save(void *context, const char *directory, const char *title);

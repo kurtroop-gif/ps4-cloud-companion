@@ -23,7 +23,7 @@ from server.models.devices import console_key
 from server.models.saves import save_info
 from server.services.library import grouped_library
 from server.services.plans import effective_plan, game_limit
-from server.services.restore import enqueue_cloud
+from server.services.restore import enqueue_cloud, restore_queued_message
 from server.services.save_branch import (
     MAX_BRANCH_ENTRIES,
     BranchUnavailable,
@@ -249,7 +249,8 @@ def build_saves_router(state):
                     except TelegramAPIError:
                         await query.message.answer("Не удалось отправить сохранение. Попробуйте ещё раз.")
                     return
-            await query.answer("Сохранение поставлено в очередь.", show_alert=True)
+            await query.answer()
+            await query.message.answer(restore_queued_message(), parse_mode=None)
         except HTTPException as exc:
             await query.answer(exc.detail, show_alert=True)
 

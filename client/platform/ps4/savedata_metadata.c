@@ -83,7 +83,7 @@ void ps4_fill_save_metadata(const Ps4SaveMount *mount, const char *title_id, con
     size_t size = 0;
     if (params) {
         platform_log_checkpoint("Calling sceSaveDataGetParam");
-        int32_t status = sceSaveDataGetParam(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
+        int32_t status = mount->api.get_param(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
                                              params, sizeof(*params), &size);
         ps4_save_log_status("sceSaveDataGetParam", status);
         if (status >= 0 && size <= sizeof(*params)) {
@@ -120,7 +120,7 @@ int ps4_set_save_metadata(const Ps4SaveMount *mount, const SfoMetadata *incoming
     size_t size = 0;
     if (params) {
         platform_log_checkpoint("Restore: calling sceSaveDataGetParam");
-        int rc = sceSaveDataGetParam(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
+        int rc = mount->api.get_param(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
                                      params, sizeof(*params), &size);
         if (!rc && size <= sizeof(*params)) {
             memcpy(params->title, incoming->main_title, sizeof(params->title));
@@ -132,7 +132,7 @@ int ps4_set_save_metadata(const Ps4SaveMount *mount, const SfoMetadata *incoming
             if (incoming->has_user_param)
                 params->userParam = incoming->user_param;
             platform_log_checkpoint("Restore: calling sceSaveDataSetParam");
-            rc = sceSaveDataSetParam(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
+            rc = mount->api.set_param(&mount->point, ORBIS_SAVE_DATA_PARAM_TYPE_ALL,
                                      params, sizeof(*params));
         }
         ps4_save_log_status("Restore save display parameters", rc);

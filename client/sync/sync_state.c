@@ -72,7 +72,7 @@ int sync_state_write(const char *path, const char *record)
 
 void sync_state_record(char record[SYNC_STATE_LINE_SIZE], const PlatformConfig *config,
                        const ConsoleProfile *profile, const char *title, const char *slot,
-                       const char *source, uint64_t size, time_t mtime, long nanoseconds)
+                       const SaveSlotStamp *slot_stamp)
 {
     char key[96], destination[PLATFORM_URL_SIZE + 128];
     snprintf(key, sizeof(key), "%08x:%s:%s", (unsigned)profile->id, title, slot);
@@ -80,9 +80,31 @@ void sync_state_record(char record[SYNC_STATE_LINE_SIZE], const PlatformConfig *
              config->api_token, config->save_key);
     char target[HEX_DIGEST_SIZE], stamp[HEX_DIGEST_SIZE];
     digest_text(destination, target);
-    char change[160];
-    snprintf(change, sizeof(change), "%s %s %ju %jd %ld", target, source, (uintmax_t)size,
-             (intmax_t)mtime, nanoseconds);
+    char change[256];
+    const SaveFileStamp *image = &slot_stamp->image, *key_file = &slot_stamp->key;
+    snprintf(change, sizeof(change), "%s pair %ju %jd %ld %ju %jd %ld", target,
+             (uintmax_t)image->size, (intmax_t)image->modified.tv_sec, image->modified.tv_nsec,
+             (uintmax_t)key_file->size, (intmax_t)key_file->modified.tv_sec, key_file->modified.tv_nsec);
     digest_text(change, stamp);
     snprintf(record, SYNC_STATE_LINE_SIZE, "%s %s\n", key, stamp);
+}
+
+
+int sync_backup_if_changed(const char *path, const char *record, SyncBackupAttempt attempt, void *context)
+{
+    int match = sync_state_matches(path, record);
+    if (match < 0) {
+        platform_log("Save sync: could not read sync_state.txt");
+        return -1;
+    }
+    if (match)
+        return 0;
+    int status = attempt(context);
+    if (status)
+        return status < 0 ? status : 0;
+    if (sync_state_write(path, record)) {
+        platform_log("Save sync: could not save sync_state.txt");
+        return -1;
+    }
+    return 1;
 }

@@ -16,6 +16,8 @@ static const char backup_root[] = COMPANION_DIR "/backup";
 static int restore_slot(int32_t user, const char *slot, const char *directory, const char *title_id,
                         const SfoMetadata *incoming)
 {
+    if (!platform_restore_startup_ready())
+        return RESTORE_RETRY;
     char current[10];
     if ((!incoming && (ps4_current_user(&user) || !platform_profile_account(user)))
         || platform_savedata_current_title(current) || strcmp(title_id, current)
@@ -33,10 +35,14 @@ static int restore_slot(int32_t user, const char *slot, const char *directory, c
                 || (uint32_t)mounted == PS4_SAVE_DATA_BUSY ? RESTORE_RETRY : mounted;
         }
         platform_log_checkpoint("Restore: preparing Safety Net and copying game files");
-        status = safety_net_restore(mount.path, directory, backup_root, current);
+        status = ps4_safety_net_restore(mount.path, directory, backup_root, (uint32_t)user, current, slot);
         ps4_save_log_status("Restore Safety Net", status);
         if (!status && incoming)
             status = ps4_set_save_metadata(&mount, incoming);
+        if (!status && incoming)
+            status = ps4_restore_save_icon(&mount, directory);
+        if (!status)
+            status = ps4_verify_restored_payload(directory, mount.path);
         if (status == -2)
             platform_log("SaveData rollback failed; the local Safety Net snapshot is retained.");
         platform_log_checkpoint("Restore: unmounting write slot");
@@ -44,6 +50,8 @@ static int restore_slot(int32_t user, const char *slot, const char *directory, c
             platform_log("SaveData unmount failed after restore.");
             if (!status)
                 status = -1;
+        } else if (!status && incoming) {
+            ps4_report_restored_icon_cache((uint32_t)user, current, slot);
         }
     }
     pthread_mutex_unlock(&ps4_save_mount_lock);
@@ -65,7 +73,7 @@ int platform_apply_queued_save(void *context, const char *directory, const char 
 {
     PlatformQueuedRestore *target = context;
     int32_t user = -1;
-    if (ps4_current_user(&user) || user != target->user || !platform_savedata_ready_for(user, SAVEDATA_STARTUP_GRACE))
+    if (ps4_current_user(&user) || user != target->user)
         return RESTORE_RETRY;
     char path[PLATFORM_PATH_SIZE + 64], expected[17];
     int length = snprintf(path, sizeof(path), "%s/sce_sys/param.sfo", directory);
@@ -98,5 +106,5 @@ int platform_apply_queued_save(void *context, const char *directory, const char 
 
 int platform_savedata_restore_ready(int32_t user)
 {
-    return platform_savedata_ready_for(user, SAVEDATA_STARTUP_GRACE) && platform_profile_account(user) != 0;
+    return platform_restore_startup_ready() && platform_profile_account(user) != 0;
 }

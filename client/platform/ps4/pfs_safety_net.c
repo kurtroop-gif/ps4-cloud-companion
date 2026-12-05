@@ -5,6 +5,7 @@
 #include "../platform.h"
 #include "files.h"
 #include "platform_ps4.h"
+#include "savedata_ps4_internal.h"
 #include "../../core/sav1.h"
 
 #include <orbis/libkernel.h>
@@ -168,8 +169,38 @@ done:
     return status;
 }
 
+enum TreeMode { STAGE_TREE, WRITE_MOUNT, VERIFY_MOUNT };
+
+static int verify_file(const char *path, off_t size, uint8_t *buffer)
+{
+    int fd = sceKernelOpen(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK, 0);
+    if (fd < 0)
+        return log_error("open restored file", path, fd);
+    struct stat info;
+    int result = -1;
+    if (!platform_fstat(fd, &info) && S_ISREG(info.st_mode) && info.st_size == size
+        && size >= 0 && (uint64_t)size <= PS4CS_MAX_SIZE) {
+        result = 0;
+        for (size_t offset = 0; offset < (size_t)size;) {
+            size_t count = (size_t)size - offset;
+            if (count > PS4CS_CHUNK_SIZE)
+                count = PS4CS_CHUNK_SIZE;
+            if (platform_read_at(&fd, offset, buffer, count)) {
+                result = -1;
+                break;
+            }
+            offset += count;
+        }
+    }
+    if (sceKernelClose(fd) < 0)
+        result = -1;
+    return result ? log_error("verify restored file size or readability", path, result) : 0;
+}
+
+static int verified_dir(const char *path);
+
 static int copy_tree(const char *source, const char *target, unsigned depth, int keep_system,
-                     uint8_t *buffer, size_t *files, int mounted_target)
+                     uint8_t *buffer, size_t *files, enum TreeMode mode)
 {
     if (depth > SAFETY_NET_TREE_DEPTH)
         return -1;
@@ -196,15 +227,18 @@ static int copy_tree(const char *source, const char *target, unsigned depth, int
                 break;
             }
             if (S_ISDIR(info.st_mode)) {
-                int created = sceKernelMkdir(child->target, 0700);
+                int created = mode == VERIFY_MOUNT ? verified_dir(child->target)
+                                                   : sceKernelMkdir(child->target, 0700);
                 if (created < 0) {
                     log_error("create copy directory", child->target, created);
                     break;
                 }
-                if (copy_tree(child->source, child->target, depth + 1, 0, buffer, files, mounted_target))
+                if (copy_tree(child->source, child->target, depth + 1, 0, buffer, files, mode))
                     break;
             } else if (S_ISREG(info.st_mode)) {
-                if (copy_file(child->source, child->target, name, info.st_size, buffer, mounted_target))
+                int result = mode == VERIFY_MOUNT ? verify_file(child->target, info.st_size, buffer)
+                    : copy_file(child->source, child->target, name, info.st_size, buffer, mode == WRITE_MOUNT);
+                if (result)
                     break;
                 ++*files;
             } else {
@@ -216,7 +250,7 @@ static int copy_tree(const char *source, const char *target, unsigned depth, int
         sceKernelClose(fd);
     free(child);
     free(batch);
-    return status ? -1 : flush_dir(target);
+    return status ? -1 : mode == VERIFY_MOUNT ? 0 : flush_dir(target);
 }
 
 static int stage_tree(const char *source, char *target, uint8_t *buffer, size_t *files, int *created)
@@ -224,7 +258,7 @@ static int stage_tree(const char *source, char *target, uint8_t *buffer, size_t 
     if (!mkdtemp(target))
         return log_error("create private staging directory errno", target, errno);
     *created = 1;
-    return copy_tree(source, target, 0, 1, buffer, files, 0);
+    return copy_tree(source, target, 0, 1, buffer, files, STAGE_TREE);
 }
 
 static int publish_snapshot(const char *directory, const char *staged,
@@ -253,7 +287,6 @@ static int publish_snapshot(const char *directory, const char *staged,
 
 typedef struct {
     char root[SAFE_PATH];
-    char staged[SAFE_PATH];
     char snapshot[SAFE_PATH];
     char latest[SAFE_PATH];
     char previous[SAFE_PATH];
@@ -262,8 +295,8 @@ typedef struct {
 typedef struct {
     const RestorePaths *paths;
     const char *mounted;
+    const char *incoming;
     uint8_t *buffer;
-    size_t *files;
 } PayloadReplacement;
 
 static int replace_payload(void *context, int rollback)
@@ -271,9 +304,12 @@ static int replace_payload(void *context, int rollback)
     PayloadReplacement *target = context;
     platform_log_checkpoint(rollback ? "Restore: rolling back from Safety Net"
                             : "Restore: replacing mounted game files; preserving sce_sys");
-    const char *source = rollback ? target->paths->latest : target->paths->staged;
-    return clear_tree(target->mounted, 0, 1)
-        || copy_tree(source, target->mounted, 0, 1, target->buffer, target->files, 1) ? -1 : 0;
+    const char *source = rollback ? target->paths->latest : target->incoming;
+    size_t copied = 0;
+    if (clear_tree(target->mounted, 0, 1)
+        || copy_tree(source, target->mounted, 0, 1, target->buffer, &copied, WRITE_MOUNT))
+        return -1;
+    return rollback || copied ? 0 : -1;
 }
 
 static int verified_dir(const char *path)
@@ -282,35 +318,51 @@ static int verified_dir(const char *path)
     return fd < 0 ? log_error("verify directory", path, fd) : sceKernelClose(fd);
 }
 
-int safety_net_restore(const char *mounted, const char *incoming,
-                       const char *backup_root, const char *title_id)
+static int snapshot_root(char *root, const char *base, uint32_t user, const char *title, const char *slot)
 {
-    if (!safety_net_valid_title(title_id))
+    if (!safety_net_valid_title(title) || !*slot || strlen(slot) > 31
+        || !strcmp(slot, ".") || !strcmp(slot, "..") || strpbrk(slot, "/\\:\r\n")
+        || verified_dir(base))
         return -1;
+    int n = snprintf(root, SAFE_PATH, "%s/%08x", base, (unsigned)user);
+    if (n < 0 || n >= SAFE_PATH)
+        return -1;
+    const char *levels[] = {title, slot};
+    for (size_t i = 0; i <= sizeof(levels) / sizeof(*levels); ++i) {
+        if ((mkdir(root, 0700) && errno != EEXIST) || verified_dir(root))
+            return -1;
+        if (i == sizeof(levels) / sizeof(*levels))
+            break;
+        int added = snprintf(root + n, SAFE_PATH - (size_t)n, "/%s", levels[i]);
+        if (added < 0 || added >= SAFE_PATH - n)
+            return -1;
+        n += added;
+    }
+    return 0;
+}
+
+int ps4_safety_net_restore(const char *mounted, const char *incoming, const char *backup_root,
+                           uint32_t user, const char *title_id, const char *slot)
+{
     RestorePaths *paths = calloc(1, sizeof(*paths));
     uint8_t *buffer = malloc(PS4CS_CHUNK_SIZE);
-    int status = -1, staged = 0, snapshot = 0;
-    if (!paths || !buffer || verified_dir(mounted) || verified_dir(incoming) || verified_dir(backup_root)
-        || path_join(paths->root, backup_root, title_id)
-        || (mkdir(paths->root, 0700) && errno != EEXIST) || verified_dir(paths->root)
-        || path_join(paths->staged, paths->root, ".incoming.XXXXXX")
+    int status = -1, snapshot = 0;
+    if (!paths || !buffer || verified_dir(mounted) || verified_dir(incoming)
+        || snapshot_root(paths->root, backup_root, user, title_id, slot)
         || path_join(paths->snapshot, paths->root, ".snapshot.XXXXXX")
         || path_join(paths->latest, paths->root, "latest")
         || path_join(paths->previous, paths->root, "previous"))
         goto done;
     size_t files = 0;
-    platform_log_checkpoint("Restore: staging incoming game files");
-    if (stage_tree(incoming, paths->staged, buffer, &files, &staged) || !files)
-        goto done;
+    // SAV1 was already unpacked to a private staging directory before mounting.
     platform_log_checkpoint("Restore: taking Safety Net snapshot");
     if (stage_tree(mounted, paths->snapshot, buffer, &files, &snapshot)
         || publish_snapshot(paths->root, paths->snapshot, paths->latest, paths->previous))
         goto done;
-    PayloadReplacement replacement = {.paths = paths, .mounted = mounted, .buffer = buffer, .files = &files};
+    PayloadReplacement replacement = {.paths = paths, .mounted = mounted, .incoming = incoming,
+                                      .buffer = buffer};
     status = safety_net_replace(replace_payload, &replacement);
 done:
-    if (staged)
-        remove_path(paths->staged, 0);
     if (snapshot)
         remove_path(paths->snapshot, 0);
     free(buffer);
@@ -321,4 +373,16 @@ done:
 int safety_net_remove_staging(const char *path)
 {
     return remove_path(path, 0);
+}
+
+
+int ps4_verify_restored_payload(const char *incoming, const char *mounted)
+{
+    uint8_t *buffer = malloc(PS4CS_CHUNK_SIZE);
+    size_t files = 0;
+    if (!buffer)
+        return -1;
+    int status = copy_tree(incoming, mounted, 0, 1, buffer, &files, VERIFY_MOUNT);
+    free(buffer);
+    return status || !files ? -1 : 0;
 }

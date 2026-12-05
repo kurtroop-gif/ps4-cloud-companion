@@ -48,17 +48,38 @@ int ps4_current_user(int32_t *user)
             return status;
         status = sceUserServiceGetForegroundUser(user);
     }
-    if (status < 0 || *user < 0)
-        status = sceUserServiceGetInitialUser(user);
     return status < 0 || *user < 0 ? (status < 0 ? status : -1) : 0;
 }
 
-static int32_t mounted_account_user = -1;
-static uint64_t mounted_account;
+typedef struct {
+    int32_t user;
+    uint64_t account;
+} VerifiedAccount;
+
+static VerifiedAccount verified_accounts[CONSOLE_PROFILE_LIMIT];
 
 uint64_t platform_profile_account(int32_t id)
 {
-    return id == mounted_account_user ? mounted_account : 0;
+    if (id > 0)
+        for (size_t i = 0; i < CONSOLE_PROFILE_LIMIT; ++i)
+            if (verified_accounts[i].user == id)
+                return verified_accounts[i].account;
+    return 0;
+}
+
+void ps4_note_profile_account(int32_t user, const char *text)
+{
+    if (user <= 0 || strlen(text) != 16 || strspn(text, "0123456789abcdefABCDEF") != 16)
+        return;
+    uint64_t account = strtoull(text, NULL, 16);
+    if (!account || account == UINT64_MAX)
+        return;
+    for (size_t i = 0; i < CONSOLE_PROFILE_LIMIT; ++i) {
+        if (!verified_accounts[i].user || verified_accounts[i].user == user) {
+            verified_accounts[i] = (VerifiedAccount){.user = user, .account = account};
+            return;
+        }
+    }
 }
 
 typedef struct {
@@ -184,93 +205,8 @@ size_t platform_savedata_profiles(ConsoleProfile profiles[CONSOLE_PROFILE_LIMIT]
     return list.count;
 }
 
-int ps4_read_profile(int32_t user, ConsoleProfile *profile)
+int platform_savedata_foreground_user(int32_t *foreground)
 {
-    ProfileList list = {.profiles = profile};
-    add_profile(&list, user, 0, 0);
-    return list.count ? 0 : -1;
-}
-
-static int32_t ready_user = -1;
-static struct timespec ready_since;
-
-int platform_savedata_ready_for(int32_t user, unsigned seconds)
-{
-    struct timespec now;
-    if (user <= 0 || user != ready_user || clock_gettime(CLOCK_MONOTONIC, &now))
-        return 0;
-    time_t elapsed = now.tv_sec - ready_since.tv_sec;
-    return elapsed > (time_t)seconds
-        || (elapsed == (time_t)seconds && now.tv_nsec >= ready_since.tv_nsec);
-}
-
-typedef struct {
-    int32_t user;
-    char title[10];
-} AccountProbe;
-
-static int read_mounted_account(void *context, const char *slot, time_t mtime, uint64_t blocks)
-{
-    (void)mtime;
-    (void)blocks;
-    const AccountProbe *probe = context;
-    Ps4SaveMount mount;
-    SfoMetadata *metadata = calloc(1, sizeof(*metadata));
-    if (!metadata)
-        return -1;
-    if (pthread_mutex_lock(&ps4_save_mount_lock)) {
-        free(metadata);
-        return -1;
-    }
-    int status = ps4_mount_slot(probe->user, NULL, slot, NULL, 0, &mount);
-    if (!status) {
-        char path[64];
-        snprintf(path, sizeof(path), "%s/sce_sys/param.sfo", mount.path);
-        platform_log_checkpoint("Reading Account ID from read-only mounted param.sfo");
-        uint64_t account = 0;
-        if (!platform_read_save_sfo(path, probe->title, metadata) && metadata->account_id[0])
-            account = strtoull(metadata->account_id, NULL, 16);
-        if (ps4_unmount_slot(&mount) < 0)
-            status = -2;
-        else if (account && account != UINT64_MAX) {
-            mounted_account_user = probe->user;
-            mounted_account = account;
-            status = 1;
-        }
-    } else if (status != -2) {
-        status = 0;
-    }
-    free(metadata);
-    pthread_mutex_unlock(&ps4_save_mount_lock);
-    return status;
-}
-
-int platform_savedata_probe_account(const char *title_id, int32_t *foreground)
-{
-    int32_t id = -1;
     *foreground = -1;
-    if (ps4_current_user(&id) || id <= 0)
-        return 0;
-    *foreground = id;
-    if (platform_profile_account(id))
-        return 0;
-    static time_t last_attempt;
-    static int32_t last_user = -1;
-    time_t now = time(NULL);
-    if (id == last_user && now >= last_attempt && now - last_attempt < 60)
-        return 0;
-    last_user = id;
-    last_attempt = now;
-    AccountProbe probe = {.user = id};
-    memcpy(probe.title, title_id, sizeof(probe.title));
-    int result = platform_savedata_visit_slots(id, NULL, read_mounted_account, &probe, 1);
-    if (result >= 0 && id != ready_user && !clock_gettime(CLOCK_MONOTONIC, &ready_since)) {
-        ready_user = id;
-        platform_log_checkpoint("SaveData ready for foreground profile; waiting 15 seconds before restore");
-    }
-    platform_log(result == 1 ? "Foreground Account ID recovered from mounted SFO"
-                             : "Foreground Account ID unavailable from mounted saves");
-    if ((uint32_t)result == PS4_SAVE_DATA_NOT_INITIALIZED)
-        last_user = -1;  // Retry on the next worker tick once the game has initialized SaveData.
-    return result == -2 ? -2 : 0;
+    return ps4_current_user(foreground) || *foreground <= 0 ? -1 : 0;
 }
