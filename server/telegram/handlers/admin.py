@@ -36,7 +36,7 @@ def render_account(row):
             f"Консолей: {row['consoles']} · сейвов: {row['saves']} · игр: {row['games']}")
     if role == "admin":
         return text, None
-    pro = "free" if row["plan"] == "pro" else "pro"
+    pro = "free" if role == "pro" else "pro"
     change = InlineKeyboardButton(text="⬇️ Отключить Pro" if pro == "free" else "⭐ Назначить Pro",
                                   callback_data=f"admin:plan:{target}:{pro}")
     ban = InlineKeyboardButton(text="✅ Разбанить" if blocked else "🚫 Забанить",

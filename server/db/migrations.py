@@ -18,10 +18,23 @@ CREATE TABLE IF NOT EXISTS recovery_transfers (
 CREATE TABLE IF NOT EXISTS users (
     telegram_id INTEGER PRIMARY KEY,
     plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free', 'pro')),
+    pro_expires_at TEXT,
     is_banned INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0, 1)),
     display_name TEXT,
     username TEXT
 );
+CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL REFERENCES users(telegram_id),
+    provider TEXT NOT NULL,
+    charge_id TEXT NOT NULL UNIQUE,
+    payload TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    currency TEXT NOT NULL,
+    days INTEGER NOT NULL CHECK(days >= 0),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS payments_account ON payments(account_id, id);
 CREATE INDEX IF NOT EXISTS devices_user ON devices(telegram_id);
 CREATE INDEX IF NOT EXISTS devices_expiry ON devices(expires_at) WHERE code IS NOT NULL;
 CREATE TABLE IF NOT EXISTS console_profiles (
@@ -97,6 +110,7 @@ CREATE TABLE IF NOT EXISTS cheats (
 
 USER_COLUMNS = {
     "plan": "TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free', 'pro'))",
+    "pro_expires_at": "TEXT",
     "is_banned": "INTEGER NOT NULL DEFAULT 0 CHECK(is_banned IN (0, 1))",
     "display_name": "TEXT",
     "username": "TEXT",

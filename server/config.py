@@ -18,6 +18,13 @@ def project_path(variable: str, default: str) -> Path:
     return (PROJECT_ROOT / os.getenv(variable, default)).resolve()
 
 
+def stars_price(variable: str) -> int:
+    value = int(os.getenv(variable, "").strip() or "0")
+    if value < 0:
+        raise ValueError(f"{variable} must be a non-negative Stars amount")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     bot_token: str
@@ -31,10 +38,17 @@ class Settings:
     allow_http_restore: bool = False
     secret_key: str = field(default="", repr=False)
 
+    pro_stars_30d: int = 0
+    pro_stars_365d: int = 0
+    pro_stars_lifetime: int = 0
+
     @classmethod
     def load(cls) -> "Settings":
         load_dotenv(PROJECT_ROOT / ".env")
         return cls(
+            pro_stars_30d=stars_price("PRO_STARS_30D"),
+            pro_stars_365d=stars_price("PRO_STARS_365D"),
+            pro_stars_lifetime=stars_price("PRO_STARS_LIFETIME"),
             secret_key=os.getenv("SECRET_KEY", "").strip(),
             bot_token=os.getenv("BOT_TOKEN", "").strip(),
             db_path=project_path("DB_PATH", "data/companion.db"),

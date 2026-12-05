@@ -12,6 +12,7 @@ from .database import Database
 from .region_indexer import refresh_regions
 from .services.aob_workspaces import AobWorkspaces
 from .services.key_transfers import sweep_keys
+from .services.stars import offers
 from .services.catalog_sync import SyncWorker
 from .services.file_limits import FileRateLimit
 from .web import adaptation, aob, install, recovery, routes
@@ -52,6 +53,7 @@ async def lifespan(app: FastAPI):
     state.aob_slot = asyncio.Semaphore(1)
     state.aob_workspaces = AobWorkspaces()
     state.settings = settings
+    state.pro_bot_url = None
     state.db = await Database.open(settings.db_path)
     state.sync_worker = SyncWorker(state.db, settings.title_regions_url, settings.cheats_url)
     bot = dispatcher = polling = sync_task = None
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
             sync_task = asyncio.create_task(state.sync_worker.run())
         if settings.bot_token:
             from aiogram import Bot
+            from aiogram.exceptions import TelegramAPIError
 
             from .telegram.keyboards import register_menu
             from .telegram.runtime import build_dispatcher, observe_polling
@@ -78,7 +81,16 @@ async def lifespan(app: FastAPI):
                 tasks_concurrency_limit=8, tasks_shutdown_timeout=4,
             ))
             polling.add_done_callback(report_polling_exit)
-            await register_menu(bot, settings.admin_ids)
+            show_pro = bool(offers(settings))
+            if show_pro:
+                try:
+                    identity = await bot.get_me(request_timeout=5)
+                except TelegramAPIError as error:
+                    logger.warning("Telegram bot identity unavailable (%s)", type(error).__name__)
+                else:
+                    if identity.username:
+                        state.pro_bot_url = f"https://t.me/{identity.username}?start=pro"
+            await register_menu(bot, settings.admin_ids, show_pro=show_pro)
         else:
             logger.warning("BOT_TOKEN is empty; Telegram polling is disabled")
         yield

@@ -14,7 +14,7 @@ from server.security import TITLE_PATTERN
 from server.services.accounts import list_accounts, require_access
 from server.services.file_limits import limit_http_files
 from server.services.library import download_save, grouped_library
-from server.services.plans import change_plan, effective_plan, game_limit
+from server.services.plans import change_plan, effective_plan, game_limit, plan_status
 from server.services.restore import enqueue_cloud
 from server.web.auth import WebUser, session_owner
 
@@ -64,14 +64,21 @@ def save_page(saves):
 async def library(request: Request, response: Response, user_id: WebUser,
                   before: Annotated[int | None, Query(ge=1, lt=2**63)] = None):
     state = request.app.state
-    plan = await effective_plan(state, user_id)
+    status = await plan_status(state, user_id)
+    plan, expires = status
     limit = game_limit(plan)
     saves = await state.db.list_saves(user_id, PAGE_SIZE + 1, before=before, game_limit=limit)
     games = await state.db.list_games(user_id, limit)
     consoles = await state.db.list_devices(user_id)
     response.headers["Cache-Control"] = "no-store"
+    plan_info = {}
+    if plan == "pro" or expires:
+        plan_info.update(pro_expires_at=expires, plan_detail=status.detail)
+    if state.pro_bot_url and (plan == "free" or (plan == "pro" and expires)):
+        plan_info["pro_bot_url"] = state.pro_bot_url
     return {
         "plan": plan,
+        **plan_info,
         "consoles": consoles,
         "libraries": await grouped_library(state.db, user_id, limit, consoles),
         "games": [{"title_id": row["title_id"], "game_title": save_info(row)["game_title"],

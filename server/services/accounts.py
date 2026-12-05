@@ -2,6 +2,8 @@
 
 from fastapi import HTTPException
 
+from server.services.plans import account_plan_status
+
 
 async def is_banned(state, user_id):
     if user_id in state.settings.admin_ids:
@@ -29,7 +31,7 @@ async def set_ban(state, user_id, banned):
 def account_info(state, row):
     if row is None:
         return None
-    return {**dict(row), "role": "admin" if row["telegram_id"] in state.settings.admin_ids else row["plan"]}
+    return {**dict(row), "role": "admin" if row["telegram_id"] in state.settings.admin_ids else account_plan_status(row).plan}
 
 
 async def get_account(state, user_id):

@@ -15,11 +15,12 @@ from server.telegram.handlers.recovery import build_recovery_router
 from server.telegram.handlers.recovery_keys import build_recovery_keys_router
 from server.telegram.handlers.regions import build_region_router
 from server.telegram.handlers.saves import build_saves_router
+from server.telegram.handlers.stars import build_stars_router
 from server.telegram.middleware.accounts import account_middleware
 
 logger = logging.getLogger("uvicorn.error")
 
-LOGGABLE_COMMANDS = frozenset({"start", "link", "web", "sync", "cheats", "saves", "setplan", "users", "adapt", "plan", "admin", "ban", "unban"})
+LOGGABLE_COMMANDS = frozenset({"start", "link", "web", "sync", "cheats", "saves", "setplan", "users", "adapt", "plan", "admin", "ban", "unban", "pro", "paysupport"})
 
 def observe_polling():
     receiving = False
@@ -63,7 +64,7 @@ def build_dispatcher(state):
     check_account = account_middleware(state)
     dispatcher.message.outer_middleware(check_account)
     dispatcher.callback_query.outer_middleware(check_account)
-    for child in (build_aob_router(state), build_recovery_keys_router(state), build_recovery_router(state), build_admin_router(state), build_adapt_router(state), build_saves_router(state),
+    for child in (build_stars_router(state), build_aob_router(state), build_recovery_keys_router(state), build_recovery_router(state), build_admin_router(state), build_adapt_router(state), build_saves_router(state),
                   build_base_router(state), build_cheats_router(state), build_region_router(state)):
         child.message.filter(F.chat.type == ChatType.PRIVATE, F.from_user)
         child.callback_query.filter(F.message.chat.type == ChatType.PRIVATE)

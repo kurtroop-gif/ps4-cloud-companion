@@ -16,6 +16,7 @@ ADAPT = "📦 Адаптировать сейв"
 WEB = "🌐 Веб-дашборд"
 LINK = "🔗 Привязать консоль"
 CHEATS = "🎮 Читы AOB"
+PURCHASE = "⭐ Оформить Pro"
 PLAN = "⭐ Мой тариф"
 ADMIN = "👑 Админ-панель"
 
@@ -28,8 +29,10 @@ ADMIN_ACTIONS = {"admin": ADMIN, "users": "Список пользователе
 PLAN_LABELS = {"admin": "👑 Admin", "pro": "⭐ Pro", "free": "🆓 Free"}
 
 
-def menu(is_admin):
+def menu(is_admin, *, show_pro=False):
     rows = [[SAVES, ADAPT], [WEB, LINK], [CHEATS, PLAN]]
+    if show_pro:
+        rows.append([PURCHASE])
     if is_admin:
         rows.append([ADMIN])
     return ReplyKeyboardMarkup(
@@ -38,9 +41,12 @@ def menu(is_admin):
     )
 
 
-async def register_menu(bot, admin_ids):
+async def register_menu(bot, admin_ids, *, show_pro=False):
     user_commands = [BotCommand(command="start", description="Главное меню"),
                      *(BotCommand(command=key, description=value) for key, value in USER_ACTIONS.items())]
+    user_commands.append(BotCommand(command="paysupport", description="Поддержка по оплате"))
+    if show_pro:
+        user_commands.append(BotCommand(command="pro", description="Оформить или продлить Pro за Stars"))
     admin_commands = user_commands + [
         BotCommand(command=key, description=value) for key, value in ADMIN_ACTIONS.items()
     ]

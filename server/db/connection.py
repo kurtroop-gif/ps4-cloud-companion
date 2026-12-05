@@ -9,6 +9,7 @@ from server.db.catalogs import Catalogs
 from server.db.devices import Devices
 from server.db.imports import Imports
 from server.db.migrations import migrate
+from server.db.payments import Payments
 from server.db.profiles import Profiles
 from server.db.restore_jobs import RestoreJobs
 from server.db.recovery_keys import RecoveryKeys
@@ -16,7 +17,7 @@ from server.db.saves import Saves
 from server.db.web_sessions import WebSessions
 
 
-class Database(Accounts, Catalogs, Devices, Imports, Profiles, RecoveryKeys, RestoreJobs, Saves, WebSessions):
+class Database(Accounts, Catalogs, Devices, Imports, Payments, Profiles, RecoveryKeys, RestoreJobs, Saves, WebSessions):
     def __init__(self, connection: aiosqlite.Connection):
         self.connection = connection
         self.lock = asyncio.Lock()

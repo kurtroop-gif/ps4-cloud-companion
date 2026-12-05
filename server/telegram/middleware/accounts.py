@@ -12,6 +12,10 @@ def account_middleware(state):
         user = event.from_user
         if message is None or message.chat.type != ChatType.PRIVATE or user is None:
             return await handler(event, data)
+        if isinstance(event, Message):
+            words = (event.text or "").split(maxsplit=1)
+            if event.successful_payment or (words and words[0].split("@", 1)[0] == "/paysupport"):
+                return await handler(event, data)
         if await is_banned(state, user.id):
             notice = ban_notice(state.settings)
             if isinstance(event, CallbackQuery):

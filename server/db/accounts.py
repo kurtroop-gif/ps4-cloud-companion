@@ -1,4 +1,4 @@
-ACCOUNT_QUERY = """SELECT telegram_id, plan, is_banned, display_name, username,
+ACCOUNT_QUERY = """SELECT telegram_id, plan, pro_expires_at, is_banned, display_name, username,
     (SELECT COUNT(*) FROM devices WHERE devices.telegram_id = users.telegram_id
         AND api_token IS NOT NULL) AS consoles,
     (SELECT COUNT(*) FROM saves WHERE saves.telegram_id = users.telegram_id) AS saves,
@@ -9,14 +9,13 @@ ACCOUNT_QUERY = """SELECT telegram_id, plan, is_banned, display_name, username,
 
 
 class Accounts:
-    async def user_plan(self, user_id):
+    async def account_plan(self, user_id):
         async with self.lock:
-            row = await self.one("SELECT plan FROM users WHERE telegram_id = ?", (user_id,))
-        return row["plan"] if row else "free"
+            return await self.one("SELECT plan, pro_expires_at FROM users WHERE telegram_id = ?", (user_id,))
 
     async def set_plan(self, user_id, plan):
         async with self.transaction():
-            row = await self.one("UPDATE users SET plan = ? WHERE telegram_id = ? RETURNING telegram_id",
+            row = await self.one("UPDATE users SET plan = ?, pro_expires_at = NULL WHERE telegram_id = ? RETURNING telegram_id",
                                  (plan, user_id))
         return row is not None
 
