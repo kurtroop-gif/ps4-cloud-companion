@@ -27,7 +27,7 @@ int ps4_port_text_dump(const char *base_url, const char *dump_path, const AobTar
                                                        size, target, NULL, &ported);
     close(fd);
     if (!result && ported)
-        platform_notify("Cloud Companion: GoldHEN cheats exported");
+        platform_log("Cloud Companion: GoldHEN cheats exported");
     return result || !ported ? -1 : 0;
 }
 

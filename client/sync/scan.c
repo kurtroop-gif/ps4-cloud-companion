@@ -177,7 +177,6 @@ int sync_scan_profile(const PlatformConfig *config, const char *state_path, cons
         char message[96];
         snprintf(message, sizeof(message), "Cloud Companion: %u saves backed up", scan.uploaded);
         platform_log(message);
-        platform_notify(message);
     }
     return status;
 }

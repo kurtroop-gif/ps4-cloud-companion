@@ -16,6 +16,7 @@ enum {
     WORKER_STARTUP_DELAY = 15,
     SAVEDATA_RETRY_SECONDS = 3,
     SYNC_INTERVAL_SECONDS = 15,
+    SAVE_SCAN_INTERVAL_SECONDS = 60,
     RECOVERY_KEY_PROBE_SECONDS = 60,
 };
 
@@ -47,7 +48,7 @@ static int pair_console(const char *config_path, PlatformConfig *config, const a
     }
 
     char message[64];
-    snprintf(message, sizeof(message), "Cloud Companion: /link %s", pairing.code);
+    snprintf(message, sizeof(message), "Cloud Companion: Telegram pairing code %s", pairing.code);
     platform_notify(message);
     platform_log("Waiting for Telegram pairing confirmation");
     while (wait_tick(stopping, config->poll_interval ? config->poll_interval : 2)) {
@@ -62,38 +63,40 @@ static int pair_console(const char *config_path, PlatformConfig *config, const a
         if (status == POLL_LINKED) {
             if (platform_write_config(config_path, config)) {
                 platform_log("Could not save pairing token");
+                platform_notify("Cloud Companion: could not save pairing credentials.");
                 return -1;
             }
             platform_log("Telegram pairing complete");
-            platform_notify("Cloud Companion linked");
             return 0;
         }
     }
     return -1;
 }
 
-static void restore_configured_save(const char *config_path, const char *staging_root, PlatformConfig *config)
+static int restore_configured_save(const char *config_path, const char *staging_root, PlatformConfig *config)
 {
     const char *value = config->restore_save_id;
     if (strspn(value, "0123456789") != strlen(value)) {
         platform_log("restore_save_id must be a numeric save ID.");
-        return;
+        return -1;
     }
     errno = 0;
     uint64_t id = strtoull(value, NULL, 10);
     if (errno || !id || id > INT64_MAX) {
         platform_log("restore_save_id is outside the supported range.");
-        return;
+        return -1;
     }
     config->restore_save_id[0] = '\0';
     if (platform_write_config(config_path, config)) {
         platform_log("Could not clear one-time restore request; restore was skipped.");
-        return;
+        return -1;
     }
-    if (sync_cloud_restore(config, id, staging_root))
-        platform_notify("Cloud Companion restore failed.");
-    else
-        platform_notify("Cloud Companion save restored.");
+    if (sync_cloud_restore(config, id, staging_root)) {
+        platform_log("Configured restore failed");
+        return -1;
+    }
+    platform_log("Configured restore completed");
+    return 0;
 }
 
 static int prepare_save_key(const char *config_path, PlatformConfig *config)
@@ -127,22 +130,18 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
     if (platform_config_missing(config_path)) {
         if (platform_create_config(config_path)) {
             platform_log("Could not create config.ini");
-            platform_notify("Cloud Companion: could not create config.ini");
         } else {
             platform_log("Created config.ini template. Set base_url and relaunch the game.");
-            platform_notify("Cloud Companion: set base_url in /data/cloud_companion/config.ini");
         }
         return;
     }
     if (platform_read_config(config_path, config)) {
         platform_log("Could not read config.ini");
-        platform_notify("Cloud Companion: check config.ini");
         return;
     }
     int migration = platform_config_migrate(config_path, config);
     if (migration < 0) {
         platform_log_checkpoint("Config migration stopped: could not preserve the saved key or update config.ini");
-        platform_notify("Cloud Companion migration stopped. Check companion.log.");
         return;
     }
     if (migration)
@@ -151,7 +150,6 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
         || !strcmp(config->base_url, CONFIG_EXAMPLE_URL)
         || !strcmp(config->base_url, "http://192.168.1.X:8010")) {
         platform_log("Set a valid HTTP or HTTPS base_url in config.ini");
-        platform_notify("Cloud Companion: check base_url in config.ini");
         return;
     }
     platform_set_legacy_tls(config->legacy_tls);
@@ -165,26 +163,29 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
 
     int reception = sync_receive_recovery_key(config, config_path, state_path);
     if (reception < 0) {
+        platform_log("Recovery key transfer unfinished");
         platform_notify("Cloud Companion: key transfer unfinished. Relaunch the game to retry.");
         return;
     }
     if (reception > 0) {
-        platform_notify("Cloud Companion: recovery key installed.");
+        platform_log("Recovery key installed");
     }
 
     const int sync_configured = !prepare_save_key(config_path, config);
-    if (!sync_configured)
+    if (!sync_configured) {
         platform_log("Save sync paused: backup key is invalid or could not be saved");
+        platform_notify("Cloud Companion: backup key setup failed. Check companion.log.");
+    }
 
     if (!config->restore_save_id[0] && (config->backup_dir[0] || config->native_slot[0])
         && !atomic_load(stopping)) {
         UploadResult result;
         int status = config->native_slot[0] ? platform_savedata_backup(config, &result)
                                            : platform_backup(config, &result);
-        if (status)
-            platform_notify("Cloud Companion backup failed");
-        else
-            platform_notify("Cloud Companion backup uploaded");
+        char message[96];
+        snprintf(message, sizeof(message), "Startup backup %s (status %d)",
+                 status ? "failed" : "uploaded", status);
+        platform_log(message);
     }
 
     if (config->text_dump[0] && !atomic_load(stopping))
@@ -198,11 +199,13 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
     ConsoleProfile *previous = rosters;
     ConsoleProfile *profiles = rosters + CONSOLE_PROFILE_LIMIT;
     size_t previous_count = SIZE_MAX;
-    int registration_pending = 1, sync_halted = 0;
+    int registration_pending = 1, scan_report_pending = 1, sync_halted = 0;
     int announced_queue_ready = 0;
+    int configured_restore_attempted = 0;
     char title_id[10];
     const int known_title = !platform_savedata_current_title(title_id);
     time_t next_key_probe = 0;
+    struct timespec next_scan = {0};
     while (!atomic_load(stopping)) {
         struct timespec now;
         if (sync_configured && !platform_monotonic(&now) && now.tv_sec >= next_key_probe) {
@@ -225,6 +228,7 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
             memcpy(previous, profiles, CONSOLE_PROFILE_LIMIT * sizeof(*profiles));
             previous_count = count;
             registration_pending = 1;
+            scan_report_pending = 1;
         }
         int32_t foreground = -1;
         if (known_title && !sync_halted && !atomic_load(stopping))
@@ -251,8 +255,11 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
                 announced_queue_ready = 1;
             }
             if (config->restore_save_id[0]) {
-                if (platform_savedata_restore_ready(foreground))
-                    restore_configured_save(config_path, staging_root, config);
+                if (!configured_restore_attempted && platform_savedata_restore_ready(foreground)) {
+                    configured_restore_attempted = 1;
+                    if (restore_configured_save(config_path, staging_root, config))
+                        platform_notify("Cloud Companion restore failed.");
+                }
             } else {
                 sync_restore_pending(config, title_id, foreground, staging_root);
             }
@@ -264,8 +271,14 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
             platform_log(message);
             registration_pending = status != 204;
         }
-        for (size_t i = 0; sync_configured && network_ready && !sync_halted && i < count && !atomic_load(stopping); ++i) {
-            sync_halted = sync_scan_profile(config, state_path, &profiles[i], stopping, changed) == -2;
+        if (sync_configured && network_ready && count && !platform_monotonic(&now)
+            && (now.tv_sec > next_scan.tv_sec
+                || (now.tv_sec == next_scan.tv_sec && now.tv_nsec >= next_scan.tv_nsec))) {
+            next_scan = now;
+            next_scan.tv_sec += SAVE_SCAN_INTERVAL_SECONDS;
+            for (size_t i = 0; !sync_halted && i < count && !atomic_load(stopping); ++i)
+                sync_halted = sync_scan_profile(config, state_path, &profiles[i], stopping, scan_report_pending) == -2;
+            scan_report_pending = 0;
         }
         // Probe game initialization sooner without increasing steady-state HTTP traffic.
         if (!wait_tick(stopping, known_title && !network_ready && !sync_halted ? SAVEDATA_RETRY_SECONDS : SYNC_INTERVAL_SECONDS))
