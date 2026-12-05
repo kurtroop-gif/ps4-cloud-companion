@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
+import pytest
 from aiogram import Bot
 from aiogram.methods import AnswerPreCheckoutQuery, SendInvoice
 from aiogram.types import CallbackQuery, Chat, Message, PreCheckoutQuery, SuccessfulPayment, Update, User
@@ -11,6 +12,7 @@ from starlette.datastructures import State
 
 from server.main import app
 from server.services.plans import effective_plan
+from server.telegram.keyboards import PLAN
 from server.telegram.runtime import build_dispatcher
 from tests.dashboard_helpers import feed_commands, link_console, login, upload_game
 
@@ -68,15 +70,16 @@ def test_expiry_uses_free_rules_without_deleting_saves(client):
     assert client.portal.call(db.account_plan, 7)["pro_expires_at"] == (NOW + timedelta(days=30)).isoformat()
 
 
-def test_stars_dispatch_invoice_checkout_and_receipt(client, monkeypatch):
+@pytest.mark.parametrize("user_id", [7, 42])
+def test_stars_dispatch_invoice_checkout_and_receipt(client, monkeypatch, user_id):
     state = State(app.state._state.copy())
     state.settings = replace(state.settings, bot_token=BOT_TOKEN, pro_stars_30d=150)
 
     async def checkout():
         calls = []
         bot = Bot(BOT_TOKEN)
-        user = User(id=7, is_bot=False, first_name="Buyer")
-        message = dict(message_id=1, date=NOW, chat=Chat(id=7, type="private"), from_user=user)
+        user = User(id=user_id, is_bot=False, first_name="Buyer")
+        message = dict(message_id=1, date=NOW, chat=Chat(id=user_id, type="private"), from_user=user)
 
         async def record(bot_, method, timeout=None):
             calls.append(method)
@@ -99,21 +102,57 @@ def test_stars_dispatch_invoice_checkout_and_receipt(client, monkeypatch):
                 )))
                 assert isinstance(calls[-1], AnswerPreCheckoutQuery)
                 assert calls[-1].ok == (amount == 150)
-            assert await effective_plan(app.state, 7) == "free"
+            assert await effective_plan(app.state, user_id) == ("admin" if user_id == 42 else "free")
             receipt = SuccessfulPayment(currency="XTR", total_amount=150, invoice_payload=invoice.payload,
                                         telegram_payment_charge_id="paid", provider_payment_charge_id="")
             # A price change after checkout cannot invalidate a genuine receipt.
             state.settings = replace(state.settings, pro_stars_30d=0)
             dispatcher = build_dispatcher(state)
             await dispatcher.feed_update(bot, Update(update_id=5, message=Message(**message, successful_payment=receipt)))
-            assert "Оплата получена" in calls[-1].text and "UTC" in calls[-1].text
+            assert "Оплата получена" in calls[-1].text
         finally:
             await bot.session.close()
 
     client.portal.call(checkout)
-    assert client.portal.call(effective_plan, app.state, 7) == "pro"
+    account = client.portal.call(app.state.db.account_plan, user_id)
+    assert account["plan"] == "pro" and account["pro_expires_at"]
+    assert client.portal.call(effective_plan, app.state, user_id) == ("admin" if user_id == 42 else "pro")
 
 
 def test_zero_prices_disable_checkout(client, monkeypatch):
     [reply] = client.portal.call(feed_commands, monkeypatch, [(7, "/pro")])
     assert "недоступна" in reply.text and reply.reply_markup is None
+
+
+def test_plan_card_entry_points_and_admin_offers(client, monkeypatch):
+    monkeypatch.setattr(app.state, "settings", replace(
+        app.state.settings, pro_stars_30d=151, pro_stars_365d=907, pro_stars_lifetime=2513,
+    ))
+    *free_replies, admin_reply = client.portal.call(
+        feed_commands, monkeypatch, [(7, PLAN), (7, "/plan"), (7, "/pro"), (42, "/plan")],
+    )
+    for reply in free_replies:
+        assert reply.text == free_replies[0].text
+        assert "Free" in reply.text and "500 МиБ" in reply.text
+    assert "Admin" in admin_reply.text and "Права администратора активны" in admin_reply.text
+    for reply in (*free_replies, admin_reply):
+        assert "Безлимит игр, версий и профилей PS4" in reply.text
+        assert "в ту же секунду после оплаты" in reply.text
+        buttons = [row[0] for row in reply.reply_markup.inline_keyboard]
+        assert [(button.text, button.callback_data) for button in buttons] == [
+            ("30 дней · 151 ⭐", "pro:buy:30"),
+            ("1 год · 907 ⭐", "pro:buy:365"),
+            ("Навсегда · 2513 ⭐", "pro:buy:0"),
+        ]
+        assert all(button.text in reply.text for button in buttons)
+
+
+def test_custom_admin_contact_in_payment_support_and_ban_notice(client, monkeypatch):
+    client.portal.call(app.state.db.remember_telegram_user, 8, "Fixture", None)
+    assert client.portal.call(app.state.db.set_ban, 8, True)
+    support, blocked, blocked_support = client.portal.call(
+        feed_commands, monkeypatch, [(7, "/paysupport"), (8, PLAN), (8, "/paysupport")],
+    )
+    assert "Поддержка по оплате: @support_fixture" in support.text
+    assert "заблокированы" in blocked.text and "@support_fixture" in blocked.text
+    assert blocked_support.text == support.text

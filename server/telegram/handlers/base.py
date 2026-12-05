@@ -18,7 +18,7 @@ from server.services.recovery import RECOVERY_KIT
 from server.services.stars import offers
 from server.telegram.handlers.recovery_keys import escrow_keyboard
 from server.telegram.handlers.stars import can_purchase, plan_text
-from server.telegram.keyboards import LINK, PLAN, WEB, menu
+from server.telegram.keyboards import LINK, WEB, menu
 from server.web.auth import issue_link
 
 logger = logging.getLogger("uvicorn.error")
@@ -101,12 +101,4 @@ def build_base_router(state):
         else:
             await message.answer("Каталоги уже обновляются.")
 
-    @router.message(F.text == PLAN)
-    @router.message(Command("plan"))
-    async def plan(message: Message):
-        status = await plan_status(state, message.from_user.id)
-        limits = "До 5 игр и 500 МиБ." if status.plan == "free" else "Без ограничений на игры, версии и объём аккаунта."
-        await message.answer(plan_text(status) + "\n" + limits,
-                             reply_markup=menu(status.plan == "admin",
-                                               show_pro=bool(offers(state.settings)) and can_purchase(status)))
     return router

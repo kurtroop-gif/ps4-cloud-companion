@@ -4,10 +4,11 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice
 
+from server.config import FREE_GAME_LIMIT, USER_QUOTA
 from server.services.accounts import is_banned
 from server.services.plans import plan_status
 from server.services.stars import TERMS, invoice_payload, invoice_term, offers
-from server.telegram.keyboards import PLAN_LABELS, PURCHASE
+from server.telegram.keyboards import PLAN, PLAN_LABELS, PURCHASE
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -17,27 +18,45 @@ def plan_text(status):
 
 
 def can_purchase(status):
-    return status.plan == "free" or (status.plan == "pro" and status.pro_expires_at is not None)
+    return status.plan in ("free", "admin") or status.pro_expires_at is not None
 
 
 def build_stars_router(state):
     router = Router(name="stars")
     settings = state.settings
 
-    @router.message(Command("pro"))
-    @router.message(F.text == PURCHASE)
+    @router.message(Command("plan", "pro"))
+    @router.message(F.text.in_((PLAN, PURCHASE)))
     @router.message(CommandStart(deep_link=True, magic=F.args == "pro"))
     async def choose_pro(message):
         status = await plan_status(state, message.from_user.id)
         prices = offers(settings)
-        if not prices or not can_purchase(status):
-            text = "Покупка Pro сейчас недоступна." if not prices else "Продление не требуется."
-            await message.answer(plan_text(status) + "\n" + text)
-            return
-        buttons = [[InlineKeyboardButton(text=f"{TERMS[days]} · {price} ⭐", callback_data=f"pro:buy:{days}")]
-                   for days, price in prices.items()]
-        await message.answer(plan_text(status) + "\nВыберите срок Pro. Оплата разовая, без автосписаний.",
-                             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        quota = USER_QUOTA // 1024**2
+        unlimited = "Безлимит игр, версий и профилей PS4. Облачное хранилище без квоты аккаунта."
+        limits = (f"До {FREE_GAME_LIMIT} последних игр и {quota} МиБ на аккаунт. "
+                  "Хранятся все версии этих игр." if status.plan == "free" else unlimited)
+        admin_notice = "Права администратора активны.\n" if status.plan == "admin" else ""
+        lines = [
+            f"{plan_text(status)}\n{admin_notice}{limits}",
+            f"Pro\n{unlimited} На Free доступны {FREE_GAME_LIMIT} последних игр и {quota} МиБ.",
+        ]
+        if prices:
+            lines.append("Цены в Telegram Stars\n" + "\n".join(
+                f"{term} · {prices[days]} ⭐" if days in prices else f"{term} · недоступно"
+                for days, term in TERMS.items()
+            ))
+            lines.append("Pro активируется или продлевается автоматически в ту же секунду после оплаты. "
+                         "Оплата разовая, без автосписаний.")
+        keyboard = None
+        if not prices:
+            lines.append("Покупка Pro сейчас недоступна.")
+        elif can_purchase(status):
+            buttons = [[InlineKeyboardButton(text=f"{TERMS[days]} · {price} ⭐", callback_data=f"pro:buy:{days}")]
+                       for days, price in prices.items()]
+            keyboard = InlineKeyboardMarkup(inline_keyboard=buttons)
+        else:
+            lines.append("У вас уже активен бессрочный Pro.")
+        await message.answer("\n\n".join(lines), reply_markup=keyboard)
 
     @router.callback_query(F.data.in_(tuple(f"pro:buy:{days}" for days in TERMS)))
     async def send_invoice(query, bot):
