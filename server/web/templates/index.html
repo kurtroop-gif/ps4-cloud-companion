@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>PS4 Cloud Companion</title>
+<style>{{ dashboard_css }}</style>
+</head>
+<body>
+<main>
+<header><h1>PS4 Cloud Companion</h1><button id="logout" hidden>Выйти</button></header>
+<p id="status" role="status">Проверяем доступ…</p>
+<div id="app" hidden>
+<nav aria-label="Разделы"><a href="#consoles">Консоли</a><a href="#saves">Сохранения</a><a href="#regions">Регионы</a><a href="#cheats">Читы</a></nav>
+<section id="consoles"><h2>Консоли</h2><ul id="devices"></ul><details><summary>Recovery Kit</summary><p id="recovery-kit"></p><a href="/dashboard/recovery-keys">Облачные ключи восстановления</a></details></section>
+<section id="saves"><div class="row"><h2>Сохранения</h2><p id="plan" class="muted"></p></div><div id="games"></div></section>
+<section id="admin" hidden><h2>Тарифы пользователей</h2><ul id="account-users"></ul><button id="more-users" hidden>Ещё пользователи</button></section>
+<section id="regions"><h2>Смена региона</h2>
+<form id="region-form">
+<div class="fields">
+<label><span>Исходный TitleID</span><input name="title" placeholder="CUSA00900" maxlength="9" required></label>
+<label><span>Целевой регион</span><select name="target" required disabled><option value="">Найдите регионы</option></select></label>
+</div>
+<button type="button" id="find-regions">Найти регионы</button>
+<label><span>ZIP с распакованным сохранением</span><input type="file" name="archive" accept=".zip,application/zip" required></label>
+<button class="primary" id="convert" disabled>Конвертировать и скачать</button>
+<p id="region-status" role="status" class="muted">Для установки архива может потребоваться подпись на консоли.</p>
+</form>
+<form id="resign-form">
+<h3>Переподпись сохранения</h3>
+<label>Один ZIP или файлы сохранения<input type="file" name="archive" multiple required></label>
+<label>Целевая консоль и профиль<select id="resign-profile"></select></label>
+<label>Целевой TitleID<input name="target" placeholder="Оставить исходный" maxlength="9"></label>
+<button type="submit" value="inspect">Проверить пакет</button>
+<button type="submit" value="import">Сохранить в импортированные</button>
+<button type="submit" value="download">Скачать переподписанный ZIP</button>
+<button type="submit" value="queue">Отправить на PS4</button>
+<p id="resign-status" role="status"></p>
+</form>
+<h3>Импортированные сохранения</h3>
+<div id="imported-saves"></div>
+</section>
+<section id="cheats"><h2>Читы GoldHEN</h2><a href="/dashboard/api/aob/page">AOB-портер файлов GoldHEN</a>
+<form id="cheat-form"><div class="fields">
+<label><span>TitleID</span><input name="title" placeholder="CUSA00900" maxlength="9" required></label>
+<label><span>Версия игры</span><input name="version" placeholder="01.04" maxlength="5" inputmode="decimal" required></label>
+</div><button class="primary">Найти читы</button></form><ul id="cheat-results" aria-live="polite"></ul></section>
+</div>
+</main>
+<dialog id="recovery-dialog" aria-labelledby="recovery-title">
+<form id="recovery-form">
+<h2 id="recovery-title">Перенос облачного сохранения</h2>
+<label>Целевая PS4 и профиль <select id="recovery-profile" required></select></label>
+<label>Ключ исходной PS4 <input id="recovery-key" type="password" autocomplete="off"
+  minlength="64" maxlength="64" pattern="[A-Fa-f0-9]{64}"></label>
+<label><input id="recovery-stored-key" type="checkbox"> Использовать облачную копию ключа исходной PS4</label>
+<p>Ключ передаётся серверу для этой операции. Для очереди установите тот же ключ на новой PS4.
+Пустое поле допускается для очереди под тот же PSN-аккаунт.</p>
+<button type="submit" value="download">Скачать ZIP</button>
+<button type="submit" value="queue">Отправить на PS4</button>
+<button type="button" id="recovery-cancel">Закрыть</button>
+<p id="recovery-status" role="status"></p>
+</form>
+</dialog>
+<script>{{ dashboard_js }}</script>
+</body>
+</html>

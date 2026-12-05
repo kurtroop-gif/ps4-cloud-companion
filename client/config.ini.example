@@ -1,0 +1,19 @@
+# Set your Companion server URL. HTTP is for local testing.
+base_url=https://companion.example
+legacy_tls=0
+poll_interval=5
+
+# Leave empty to pair in Telegram and generate a local backup key.
+api_token=
+save_key=
+
+# Optional paths and one-time backup or restore settings.
+saves_root=
+backup_dir=
+native_slot=
+restore_save_id=
+
+# Optional local AOB export settings.
+text_dump=
+text_version=
+text_base=

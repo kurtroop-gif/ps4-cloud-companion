@@ -1,0 +1,57 @@
+"""Queue explicit restores to a linked device and local user."""
+
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+
+from server.api.dependencies import Device
+from server.services.downloads import attachment_options
+from server.services.library import download_save
+from server.services.restore import require_restore_transport
+
+router = APIRouter()
+@router.get("/sync/restore/pending")
+async def pending(request: Request, device: Device, title_id: str, ps4_user_id: int):
+    require_restore_transport(request)
+    job = await request.app.state.db.pending_restore_job(device["device_id"], title_id, ps4_user_id)
+    if not job:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    response = {"id": job["id"], "slot": job["slot"], "save_id": job["save_id"] or 0}
+    if job["account_id"]:
+        response["account_id"] = job["account_id"]
+    return JSONResponse(response, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/sync/restore/{job_id}/package")
+async def package(request: Request, device: Device, job_id: int):
+    require_restore_transport(request)
+    if not 1 <= job_id < 2**63:
+        raise HTTPException(404)
+    state = request.app.state
+    job = await state.db.get_restore_job(device["device_id"], job_id)
+    if not job:
+        raise HTTPException(404)
+    if not job["package"] and job["save_id"]:
+        return await download_save(request, device["telegram_id"], job["save_id"], job["title_id"])
+    if not job["package"]:
+        raise HTTPException(404)
+    path = state.storage / ".restore" / job["package"]
+    if not path.is_file():
+        raise HTTPException(404)
+    if job["save_id"] and request.url.scheme != "https":
+        raise HTTPException(403, "Для переноса требуется HTTPS.")
+    filename = "restore.ps4cs" if job["save_id"] else "restore.sav1"
+    return FileResponse(path, media_type="application/octet-stream", **attachment_options(filename))
+
+
+@router.post("/sync/restore/{job_id}/ack", status_code=204)
+async def acknowledge(request: Request, device: Device, job_id: int, success: bool):
+    require_restore_transport(request)
+    if not 1 <= job_id < 2**63:
+        raise HTTPException(404)
+    state = request.app.state
+    job = await state.db.acknowledge_restore_job(device["device_id"], job_id, success)
+    if not job:
+        raise HTTPException(404)
+    if job["package"]:
+        (state.storage / ".restore" / job["package"]).unlink(missing_ok=True)

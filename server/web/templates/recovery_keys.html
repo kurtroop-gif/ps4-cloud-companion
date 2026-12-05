@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Облачные ключи восстановления</title>
+<style>{{ dashboard_css }}</style>
+</head>
+<body>
+<main>
+<a href="/dashboard">Назад к дашборду</a>
+<h1>Облачные ключи восстановления</h1>
+<p>При включённом резервировании сервер может расшифровать копию ключа.
+  Скачайте её и храните в защищённом месте.</p>
+<ul id="recovery-devices"></ul>
+<p id="recovery-status" role="status"></p>
+</main>
+<dialog id="key-transfer" aria-label="Загрузить ключ на PS4">
+<form id="key-transfer-form">
+<h2>Загрузить ключ на PS4</h2>
+<p>Передача заменит ключ на PS4. Старый конфиг останется на консоли. Сначала выгрузите облачную копию, если она есть.</p>
+<label>Ключ<input id="key-transfer-value" type="password" autocomplete="off" maxlength="64"
+  pattern="[0-9a-fA-F]{64}" required></label>
+<button type="submit">Передать на PS4</button>
+<button type="button" id="key-transfer-cancel">Закрыть</button>
+<p id="key-transfer-status" role="status"></p>
+</form>
+</dialog>
+<script>{{ recovery_js }}</script>
+</body>
+</html>

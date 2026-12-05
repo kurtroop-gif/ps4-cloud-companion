@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>AOB-портер GoldHEN</title>
+<style>{{ dashboard_css }}</style>
+</head>
+<body>
+<main>
+<a href="/dashboard#cheats">Назад к дашборду</a>
+<h1>AOB-портер GoldHEN</h1>
+<form id="porter">
+<label>JSON GoldHEN<input name="cheats" type="file" accept=".json,application/json" required></label>
+<label>Целевой eboot.bin или дамп<input name="target" type="file" required></label>
+<label>Исходный eboot.bin или дамп, если в JSON нет сигнатур<input name="source" type="file"></label>
+<label>Целевой Title ID<input name="title" pattern="[cC][uU][sS][aA][0-9]{5}" required></label>
+<label>Версия патча<input name="version" placeholder="01.00" pattern="[0-9]{2}\.[0-9]{2}" required></label>
+<label>База целевого сырого дампа (hex)<input name="targetBase" value="0" pattern="(0[xX])?[0-9a-fA-F]{1,13}" required></label>
+<label>База исходного сырого дампа (hex)<input name="sourceBase" value="0" pattern="(0[xX])?[0-9a-fA-F]{1,13}" required></label>
+<p>Для ELF64 адреса считаются относительно первого PT_LOAD. Каждый образ до 128 МиБ.</p>
+<button type="submit">Перенести и скачать JSON</button>
+<p id="porter-status" role="status"></p>
+<ul id="porter-results"></ul>
+</form>
+</main>
+<script>{{ porter_js }}</script>
+</body>
+</html>
