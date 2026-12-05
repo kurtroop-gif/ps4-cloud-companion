@@ -39,6 +39,9 @@ def build_base_router(state):
             "Фоновые облачные бэкапы с E2E-шифрованием AES-256-CTR. "
             "Смена региона и подготовка чужих сейвов к переподписи, AOB-портер читов GoldHEN "
             "и перенос прогресса на новую PS4.\n\n"
+            '<b>Open Source</b> · <a href="https://github.com/kurtroop-gif/ps4-cloud-companion">'
+            'Исходный код</a> · <a href="https://github.com/kurtroop-gif/ps4-cloud-companion/releases">'
+            "Релизы на GitHub</a>\n\n"
             "<b>Как начать</b>\n"
             f'1. Откройте <a href="{installer}">страницу установки</a> в браузере PS4. '
             "Скачайте PKG и установите его с USB через GoldHEN Package Installer.\n"

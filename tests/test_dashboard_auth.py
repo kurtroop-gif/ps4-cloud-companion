@@ -126,6 +126,10 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     [help_reply] = request_bot(7, text="/help")
     assert help_reply.text == start.text
     assert start.parse_mode == "HTML" and start.link_preview_options.is_disabled
+    assert "Open Source" in start.text
+    repository = "https://github.com/kurtroop-gif/ps4-cloud-companion"
+    assert f'<a href="{repository}">Исходный код</a>' in start.text
+    assert f'<a href="{repository}/releases">Релизы на GitHub</a>' in start.text
     for item in ("https://companion.test/install", "AES-256-CTR", "USB", "/link &lt;КОД&gt;",
                  "/saves", "/web", "/cheats", "/recovery", "/pro", "Free"):
         assert item in start.text
