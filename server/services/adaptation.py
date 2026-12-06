@@ -111,7 +111,7 @@ async def stored_key_available(state, owner, device):
 
 def queued_message(result):
     return restore_queued_message(
-        f"✅ Сейв поставлен в очередь на PS4 ({result['console']}, слот {result['slot']})."
+        result["title_id"], f"{result['console']}, слот {result['slot']}."
     )
 
 
@@ -140,7 +140,7 @@ async def queue_adaptation(state, owner, source, output, row, title, slot, *, ke
 
             await anyio.to_thread.run_sync(seal)
             job = await publish_restore_package(state, output, device, profile, title, slot, encrypted=True)
-            return {"id": job, "console": row["console_name"] or "PS4", "slot": slot}
+            return {"id": job, "console": row["console_name"] or "PS4", "slot": slot, "title_id": title}
     finally:
         if key is not None:
             key[:] = bytes(len(key))

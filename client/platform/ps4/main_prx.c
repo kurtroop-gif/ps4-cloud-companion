@@ -3,16 +3,8 @@
 #include "../../sync/worker.h"
 #include "platform_ps4.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <stdatomic.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <unistd.h>
 #include <orbis/libkernel.h>
 
 /* Module parameters consumed by the OpenOrbis linker script and create-fself. */
@@ -29,32 +21,47 @@ static int worker_started;
 static void *worker_main(void *unused)
 {
     (void)unused;
-    int lock = open(COMPANION_DIR "/worker.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0666);
-    if (lock < 0) {
-        platform_log("Could not open worker lock");
-        return NULL;
-    }
-    if (flock(lock, LOCK_EX | LOCK_NB)) {
-        if (errno == EWOULDBLOCK)
-            platform_log("Cloud Companion worker already running in another process");
-        else
+    WorkerLock lock;
+    WorkerLockResult previous = WORKER_LOCK_ACQUIRED;
+    int acquired = 0;
+    while (!atomic_load(&stopping)) {
+        WorkerLockResult result = worker_lock_acquire(&lock, COMPANION_DIR "/worker.lock");
+        if (result == WORKER_LOCK_ERROR) {
             platform_log("Could not acquire worker lock");
-        close(lock);
+            return NULL;
+        }
+        if (result == WORKER_LOCK_ACQUIRED || result == WORKER_LOCK_RECLAIMED) {
+            if (result == WORKER_LOCK_RECLAIMED)
+                platform_log("Stale worker lock reclaimed");
+            acquired = 1;
+            break;
+        }
+        if (result != previous)
+            platform_log(result == WORKER_LOCK_STALE_BUSY
+                ? "Worker heartbeat expired; waiting for the kernel lock to release"
+                : "Cloud Companion worker already running in another process; retrying");
+        previous = result;
+        for (unsigned i = 0; i < 30 && !atomic_load(&stopping); ++i)
+            platform_sleep_ms(100);
+    }
+    if (atomic_load(&stopping)) {
+        if (acquired)
+            worker_lock_release(&lock);
         return NULL;
     }
     platform_log("Worker entered");
     PlatformConfig *config = calloc(1, sizeof(*config));
     if (!config) {
         platform_log("Could not allocate worker configuration");
-        close(lock);
+        worker_lock_release(&lock);
         return NULL;
     }
     sync_worker_run(COMPANION_DIR "/config.ini", COMPANION_DIR, COMPANION_DIR "/sync_state.txt",
-                    config, &stopping);
+                    config, &stopping, &lock);
     platform_ps4_http_shutdown();
     free(config);
     platform_log("Worker exited");
-    close(lock);
+    worker_lock_release(&lock);
     return NULL;
 }
 

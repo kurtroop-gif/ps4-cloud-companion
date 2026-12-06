@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+int platform_monotonic(struct timespec *now)
+{
+    return clock_gettime(CLOCK_MONOTONIC, now);
+}
+
 void platform_log(const char *message)
 {
     fprintf(stderr, "%s\n", message);

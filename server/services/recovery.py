@@ -73,7 +73,8 @@ async def recover_save(state, owner, save_id, profile_id, action, key_input, out
                 origin = await state.db.saved_profile_account(owner, save_id)
                 if not origin or origin["account_id"] != target["account_id"]:
                     raise HTTPException(409, "Для этого профиля требуется ключ исходной консоли.")
-                return await enqueue(state.db, device, profile, title, save["dir_name"], save_id=save_id)
+                job = await enqueue(state.db, device, profile, title, save["dir_name"], save_id=save_id)
+                return job, title
 
             info = await anyio.to_thread.run_sync(
                 lambda: prepare_recovery(source, output, key, title, target["account_id"], queue=action == "queue")
@@ -85,7 +86,8 @@ async def recover_save(state, owner, save_id, profile_id, action, key_input, out
             slot = info["savedata_directory"] or save["dir_name"]
             if not valid_slot(slot) or (save["dir_name"] and slot != save["dir_name"]):
                 raise HTTPException(409, "Имя слота не совпадает с метаданными сохранения.")
-            return await publish_restore_package(state, output, device, profile, title, slot, save_id=save_id)
+            job = await publish_restore_package(state, output, device, profile, title, slot, save_id=save_id)
+            return job, title
     except SaveFormatError:
         # Parser exceptions can contain user-controlled paths. Never expose their contents.
         raise HTTPException(400, "Проверьте ключ. Сейв должен быть исправным контейнером PS4CS.") from None

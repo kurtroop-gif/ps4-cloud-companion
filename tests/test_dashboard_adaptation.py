@@ -78,7 +78,9 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
                          headers={"X-Save-Key": KEY.hex()})
     assert queued.status_code == 200, queued.text
     assert "слот Slot.0" in queued.json()["message"]
-    assert "Запустите другую игру" in queued.json()["message"]
+    assert f"1. Запустите на PS4 целевую игру ({TARGET})." in queued.json()["message"]
+    assert "2. Подождите" in queued.json()["message"] and "CE-33108-5" in queued.json()["message"]
+    assert "3. После уведомления полностью закройте игру" in queued.json()["message"]
     job_id = queued.json()["id"]
     pending = "/sync/restore/pending"
     selector = {"title_id": TARGET, "ps4_user_id": 7}
@@ -116,8 +118,8 @@ def test_resign_and_scoped_restore_queue(client, monkeypatch):
         assert resign_sfo(changed)["account_id"] == account
         assert len(changed) == len(make_account_sfo()) and changed[:20] == make_account_sfo()[:20]
     assert client.post(path + "/ack?success=true", headers=headers).status_code == 204
-    assert notifications == [(42, "✅ Сейв загружен на PS4 (слот Slot.0).\n"
-                              "Теперь можно запускать игру — слот готов к загрузке.")]
+    assert notifications == [(42, "✅ Сейв записан на PS4! Если игра сейчас открыта — закройте её и запустите заново, "
+                              "чтобы слот появился в меню загрузки.\nСлот: Slot.0.")]
     remaining = client.get(pending, headers=headers, params=unfiltered).json()
     assert remaining["id"] == next_id and remaining["title_id"] == SOURCE
     assert client.post(f"/sync/restore/{next_id}/ack?success=false", headers=headers).status_code == 204
@@ -276,7 +278,8 @@ def test_telegram_adapt_import(client, monkeypatch, mode):
             before = len(calls)
             await message(text=KEY.hex(), reply_to_message=reply)
             assert isinstance(calls[before], DeleteMessage)
-            assert "✅ Сейв поставлен" in calls[-1].text and "BLOODMONEY0" in calls[-1].text
+            assert "📲 Сейв поставлен" in calls[-1].text and "BLOODMONEY0" in calls[-1].text
+            assert "1. Запустите на PS4 целевую игру (CUSA13612)." in calls[-1].text
             assert all(KEY.hex() not in (getattr(call, "text", "") or "") for call in calls)
         finally:
             await bot.session.close()

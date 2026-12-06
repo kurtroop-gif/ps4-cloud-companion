@@ -14,16 +14,19 @@ from server.services.network import is_lan_ip
 
 ENCRYPTED_PACKAGE_SUFFIX = ".ps4cs"
 
-RESTORE_START_HINT = (
-    "💡 Если целевая игра открыта, полностью закройте её. Запустите другую игру или приложение, "
-    "где загружается Cloud Companion, и дождитесь уведомления (~30–60 сек). Затем запустите нужную игру. "
-    "Если консоль попросит запустить целевую игру для записи, откройте её под выбранным профилем "
-    "и дождитесь завершения восстановления."
-)
-
-
-def restore_queued_message(summary="✅ Сейв поставлен в очередь на PS4."):
-    return f"{summary}\n\n{RESTORE_START_HINT}"
+def restore_queued_message(title_id, details=""):
+    heading = "📲 Сейв поставлен в очередь на PS4!"
+    if details:
+        heading += f"\n{details}"
+    return (
+        f"{heading}\n\nКак загрузить его на консоль:\n"
+        f"1. Запустите на PS4 целевую игру ({title_id}).\n"
+        "2. Подождите примерно 30–60 секунд на главном экране до уведомления Cloud Companion. "
+        "Если во время записи PS4 покажет предупреждение CE-33108-5, нажмите OK и дождитесь "
+        "уведомления о завершении записи.\n"
+        "3. После уведомления полностью закройте игру (Options → Закрыть приложение) "
+        "и запустите её заново. Сейв с иконкой появится в списке загрузки."
+    )
 
 
 SLOT = re.compile(r"[A-Za-z0-9_. -]{1,31}")
@@ -62,8 +65,9 @@ async def enqueue_cloud(state, owner, save_id):
     target = await state.db.has_restore_profile(owner, save["source_device_id"], save["ps4_user_id"])
     if not target or not save["filename"].endswith(".ps4cs"):
         raise HTTPException(409, "У сохранения нет привязанного исходного профиля или ключа облачного формата.")
-    return await enqueue(state.db, save["source_device_id"], save["ps4_user_id"],
-                         save["title_id"], save["dir_name"], save_id=save_id)
+    job = await enqueue(state.db, save["source_device_id"], save["ps4_user_id"],
+                        save["title_id"], save["dir_name"], save_id=save_id)
+    return job, save["title_id"]
 
 
 def copy_path(source, output):

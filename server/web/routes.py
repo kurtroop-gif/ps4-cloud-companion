@@ -180,4 +180,5 @@ async def pin(request: Request, save_id: int, pinned: bool, user_id: WebUser):
 @router.post("/dashboard/api/saves/{save_id}/restore", status_code=201)
 async def restore_save(request: Request, save_id: int, user_id: WebUser):
     limit_http_files(request, user_id)
-    return {"id": await enqueue_cloud(request.app.state, user_id, save_id), "message": restore_queued_message()}
+    job, title_id = await enqueue_cloud(request.app.state, user_id, save_id)
+    return {"id": job, "message": restore_queued_message(title_id)}

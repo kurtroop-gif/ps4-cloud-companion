@@ -41,7 +41,8 @@ def build_recovery_router(state):
                 result = await recover_save(state, owner, save_id, profile, action, key, path,
                                             use_stored=use_stored)
                 if action == "queue":
-                    await message.answer(restore_queued_message("✅ Сейв поставлен в очередь новой PS4."), parse_mode=None)
+                    _, title_id = result
+                    await message.answer(restore_queued_message(title_id), parse_mode=None)
                 else:
                     await message.answer_document(FSInputFile(path, filename=result))
         except HTTPException as exc:

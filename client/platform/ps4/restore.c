@@ -40,6 +40,7 @@ static int restore_slot(int32_t user, const char *slot, const char *directory, c
     int cross_title = platform_savedata_current_title(current) || strcmp(current, title_id);
     if (!incoming && (cross_title || !platform_profile_account(user)))
         return -1;
+    /* The game sandbox may hide the target catalog. Only SaveData decides access. */
     if (cross_title && platform_savedata_fingerprint(title_id, fingerprint)) {
         platform_log_checkpoint("Restore: local fingerprint for target title unavailable");
         return RESTORE_TARGET_REQUIRED;

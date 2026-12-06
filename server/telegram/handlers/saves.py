@@ -238,7 +238,7 @@ def build_saves_router(state):
                 if not rows:
                     raise HTTPException(404, MISSING)
                 if operation == "r":
-                    await enqueue_cloud(state, owner, save_id)
+                    _, title_id = await enqueue_cloud(state, owner, save_id)
                 else:
                     path = save_path(state.storage, owner, rows[0])
                     if not path.is_file():
@@ -250,7 +250,7 @@ def build_saves_router(state):
                         await query.message.answer("Не удалось отправить сохранение. Попробуйте ещё раз.")
                     return
             await query.answer()
-            await query.message.answer(restore_queued_message(), parse_mode=None)
+            await query.message.answer(restore_queued_message(title_id), parse_mode=None)
         except HTTPException as exc:
             await query.answer(exc.detail, show_alert=True)
 

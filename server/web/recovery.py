@@ -114,7 +114,8 @@ async def recover(request: Request, user_id: WebUser, save_id: int, profile: int
         result = await recover_save(request.app.state, user_id, save_id, profile, action, key, path,
                                     use_stored=use_stored)
         if action == "queue":
-            return {"id": result, "message": restore_queued_message("✅ Сейв поставлен в очередь новой PS4.")}
+            job, title_id = result
+            return {"id": job, "message": restore_queued_message(title_id)}
         response = TemporaryZipResponse(path, directory, "", filename=result)
         keep = True
         return response

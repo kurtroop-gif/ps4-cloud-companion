@@ -66,10 +66,11 @@ async def acknowledge(request: Request, device: Device, job_id: int, success: bo
         (state.storage / ".restore" / job["package"]).unlink(missing_ok=True)
     bot = getattr(state, "restore_notification_bot", None)
     if bot:
-        status = "✅ Сейв загружен на PS4" if success else "Не удалось загрузить сейв на PS4"
-        message = f"{status} (слот {job['slot']})."
         if success:
-            message += "\nТеперь можно запускать игру — слот готов к загрузке."
+            message = ("✅ Сейв записан на PS4! Если игра сейчас открыта — закройте её и запустите заново, "
+                       f"чтобы слот появился в меню загрузки.\nСлот: {job['slot']}.")
+        else:
+            message = f"Не удалось загрузить сейв на PS4 (слот {job['slot']})."
         try:
             with anyio.move_on_after(3):
                 await bot.send_message(device["telegram_id"], message, parse_mode=None)

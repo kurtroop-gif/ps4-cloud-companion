@@ -350,6 +350,8 @@ static int restore_fixture(void *context, const char *staged, const char *title_
     return safety_net_restore(mount->mount, staged, mount->backup, title_id);
 }
 
+void test_worker_lock(void);
+
 int main(int argc, char **argv)
 {
     if (argc == 7 && (!strcmp(argv[1], "--cloud-fixture") || !strcmp(argv[1], "--queue-fixture"))) {
@@ -388,6 +390,7 @@ int main(int argc, char **argv)
         test_sfo();
         test_packer();
         test_sync_storage();
+        test_worker_lock();
         test_restore_startup_window();
         puts("AES-256-CTR, SHA-256, container, AOB, protocol, SFO, SAV1 and sync storage tests passed.");
     }

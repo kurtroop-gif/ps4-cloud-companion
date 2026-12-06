@@ -36,13 +36,17 @@ static void resume_backup_delay(const char *marker, struct timespec *next_scan)
         : sync_backup_cooldown_remaining(now, info.st_mtim.tv_sec);
 }
 
-static int wait_tick(const atomic_bool *stopping, unsigned seconds)
+static int wait_tick(const atomic_bool *stopping, unsigned seconds, WorkerLock *lock)
 {
     struct timespec deadline, now;
     if (platform_monotonic(&deadline))
         return 0;
     deadline.tv_sec += (time_t)seconds;
     while (!atomic_load(stopping)) {
+        if (worker_lock_heartbeat(lock)) {
+            platform_log("Could not refresh worker heartbeat");
+            break;
+        }
         if (platform_monotonic(&now))
             return 0;
         if (now.tv_sec > deadline.tv_sec
@@ -53,7 +57,7 @@ static int wait_tick(const atomic_bool *stopping, unsigned seconds)
     return 0;
 }
 
-static int pair_console(const char *config_path, PlatformConfig *config, const atomic_bool *stopping)
+static int pair_console(const char *config_path, PlatformConfig *config, const atomic_bool *stopping, WorkerLock *lock)
 {
     Pairing pairing;
     platform_log("Requesting Telegram pairing");
@@ -67,7 +71,7 @@ static int pair_console(const char *config_path, PlatformConfig *config, const a
     snprintf(message, sizeof(message), "Cloud Companion: Telegram pairing code %s", pairing.code);
     platform_notify(message);
     platform_log("Waiting for Telegram pairing confirmation");
-    while (wait_tick(stopping, config->poll_interval ? config->poll_interval : 2)) {
+    while (wait_tick(stopping, config->poll_interval ? config->poll_interval : 2, lock)) {
         PollStatus status = companion_poll(config->base_url, &pairing, config->api_token);
         if (status == POLL_INVALID)
             platform_log("Pairing poll failed");
@@ -141,7 +145,7 @@ static int prepare_save_key(const char *config_path, PlatformConfig *config)
 }
 
 static void monitor_saves(const char *config_path, const char *staging_root, const char *state_path,
-                          PlatformConfig *config, const atomic_bool *stopping)
+                          PlatformConfig *config, const atomic_bool *stopping, WorkerLock *lock)
 {
     if (platform_config_missing(config_path)) {
         if (platform_create_config(config_path)) {
@@ -173,7 +177,7 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
         platform_log("Legacy TLS enabled for this session");
     if (protocol_token_valid(config->api_token)) {
         platform_log("Using saved pairing credentials");
-    } else if (pair_console(config_path, config, stopping)) {
+    } else if (pair_console(config_path, config, stopping, lock)) {
         return;
     }
 
@@ -219,6 +223,10 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
     }
     resume_backup_delay(restore_marker, &next_scan);
     while (!atomic_load(stopping)) {
+        if (worker_lock_heartbeat(lock)) {
+            platform_log("Could not refresh worker heartbeat");
+            break;
+        }
         struct timespec now;
         if (sync_configured && !platform_monotonic(&now) && now.tv_sec >= next_key_probe) {
             next_key_probe = now.tv_sec + RECOVERY_KEY_PROBE_SECONDS;
@@ -294,16 +302,16 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
                                                 scan_report_pending, &last_mount) == -2;
             scan_report_pending = 0;
         }
-        if (!wait_tick(stopping, SYNC_INTERVAL_SECONDS))
+        if (!wait_tick(stopping, SYNC_INTERVAL_SECONDS, lock))
             break;
     }
     free(rosters);
 }
 
 void sync_worker_run(const char *config_path, const char *staging_root, const char *state_path,
-                     PlatformConfig *config, const atomic_bool *stopping)
+                     PlatformConfig *config, const atomic_bool *stopping, WorkerLock *lock)
 {
     platform_log_checkpoint("Worker deferring startup I/O for 15 seconds");
-    if (wait_tick(stopping, WORKER_STARTUP_DELAY))
-        monitor_saves(config_path, staging_root, state_path, config, stopping);
+    if (wait_tick(stopping, WORKER_STARTUP_DELAY, lock))
+        monitor_saves(config_path, staging_root, state_path, config, stopping, lock);
 }
