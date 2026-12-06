@@ -11,6 +11,7 @@ from server.telegram.handlers.adapt import build_adapt_router
 from server.telegram.handlers.admin import build_admin_router
 from server.telegram.handlers.base import build_base_router
 from server.telegram.handlers.cheats import build_cheats_router
+from server.telegram.handlers.feedback import build_feedback_router
 from server.telegram.handlers.recovery import build_recovery_router
 from server.telegram.handlers.recovery_keys import build_recovery_keys_router
 from server.telegram.handlers.regions import build_region_router
@@ -65,7 +66,7 @@ def build_dispatcher(state):
     check_account = account_middleware(state)
     dispatcher.message.outer_middleware(check_account)
     dispatcher.callback_query.outer_middleware(check_account)
-    for child in (build_stars_router(state), build_aob_router(state), build_recovery_keys_router(state), build_save_export_router(state),
+    for child in (build_stars_router(state), build_feedback_router(state), build_aob_router(state), build_recovery_keys_router(state), build_save_export_router(state),
                   build_recovery_router(state), build_admin_router(state), build_adapt_router(state), build_saves_router(state),
                   build_base_router(state), build_cheats_router(state), build_region_router(state)):
         child.message.filter(F.chat.type == ChatType.PRIVATE, F.from_user)

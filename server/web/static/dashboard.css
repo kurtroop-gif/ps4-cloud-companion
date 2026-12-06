@@ -27,3 +27,6 @@ form .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr
 .error{color:var(--error)}[hidden]{display:none!important}
 
 #status,#resign-status{white-space:pre-line}
+
+.wallets code { overflow-wrap:anywhere; }
+#feedback-text { display:block; width:100%; font:inherit; color:inherit; background:var(--bg); }

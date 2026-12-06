@@ -312,10 +312,12 @@ async function loadLibrary() {
       targets.append(option);
     }
   }
-  get("plan").textContent = "Тариф: " + planLabels[library.plan] + (library.plan_detail || "");
+  get("plan").textContent = library.plan_label || ("Тариф: " + planLabels[library.plan] + (library.plan_detail || ""));
   const purchase = get("pro-purchase");
-  purchase.hidden = !library.pro_bot_url;
-  if (library.pro_bot_url) purchase.href = library.pro_bot_url;
+  if (purchase) {
+    purchase.hidden = !library.pro_bot_url;
+    if (library.pro_bot_url) purchase.href = library.pro_bot_url;
+  }
   const devices = get("devices");
   devices.replaceChildren(...(library.consoles.length ? library.consoles.map(renderDevice) : [node("li", "Шаг привязки доступен в боте через /link.")]));
   get("games").replaceChildren(...(library.libraries.length ? library.libraries.map(renderConsoleLibrary)

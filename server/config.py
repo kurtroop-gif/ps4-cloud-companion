@@ -5,6 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DONATION_NETWORKS = ("TON", "TRON", "SOL", "EVM", "BTC")
 CHUNK_SIZE = 64 * 1024
 MAX_UPLOAD_SIZE = 30 * 1024**2
 USER_QUOTA = 500 * 1024**2
@@ -39,6 +40,10 @@ class Settings:
     allow_http_restore: bool = False
     secret_key: str = field(default="", repr=False)
 
+    beta_donate_mode: bool = True
+    donation_wallets: tuple[tuple[str, str], ...] = ()
+    admin_telegram_id: int = 7447435293
+
     pro_stars_30d: int = 0
     pro_stars_365d: int = 0
     pro_stars_lifetime: int = 0
@@ -47,6 +52,12 @@ class Settings:
     def load(cls) -> "Settings":
         load_dotenv(PROJECT_ROOT / ".env")
         return cls(
+            beta_donate_mode=os.getenv("BETA_DONATE_MODE", "true").strip().lower() == "true",
+            donation_wallets=tuple(
+                (network, address) for network in DONATION_NETWORKS
+                if (address := os.getenv(f"DONATE_{network}", "").strip())
+            ),
+            admin_telegram_id=int(os.getenv("ADMIN_TELEGRAM_ID", "").strip() or "7447435293"),
             pro_stars_30d=stars_price("PRO_STARS_30D"),
             pro_stars_365d=stars_price("PRO_STARS_365D"),
             pro_stars_lifetime=stars_price("PRO_STARS_LIFETIME"),

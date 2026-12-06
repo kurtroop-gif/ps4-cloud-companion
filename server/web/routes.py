@@ -14,9 +14,10 @@ from server.schemas.web import PlanChange
 from server.security import TITLE_PATTERN
 from server.services.accounts import list_accounts, require_access
 from server.services.client_releases import installer_url
+from server.services.donations import DONATION_NOTICE
 from server.services.file_limits import limit_http_files
 from server.services.library import download_save, grouped_library
-from server.services.plans import change_plan, effective_plan, game_limit, plan_status
+from server.services.plans import BETA_STATUS, change_plan, effective_plan, game_limit, plan_status
 from server.services.restore import enqueue_cloud, restore_queued_message
 from server.web.auth import WebUser, session_owner
 
@@ -27,7 +28,7 @@ WEB_ROOT = Path(__file__).parent
 ASSETS = WEB_ROOT / "static"
 CSS = "\n" + (ASSETS / "dashboard.css").read_text(encoding="utf-8")
 JS = "".join((ASSETS / name).read_text(encoding="utf-8") for name in (
-    "library.js", "recovery.js", "save_export.js", "dashboard.js",
+    "library.js", "recovery.js", "save_export.js", "support.js", "dashboard.js",
 ))
 
 
@@ -64,7 +65,20 @@ async def dashboard(request: Request):
         await require_access(request.app.state, owner)
     url = installer_url(request.app.state)
     installer = f'<a href="{escape(url)}">Скачать установщик PS4</a>' if url else ""
-    return HTMLResponse(HTML.replace("{{ installer }}", installer), headers={
+    settings = request.app.state.settings
+    wallets = "".join(
+        f'<li>{network} <code>{escape(address)}</code> '
+        '<button type="button" data-copy-wallet>Копировать</button></li>'
+        for network, address in settings.donation_wallets
+    )
+    purchase = "" if settings.beta_donate_mode else (
+        '<a id="pro-purchase" hidden>Оформить или продлить Pro</a>'
+    )
+    page = (HTML.replace("{{ installer }}", installer)
+            .replace("{{ purchase }}", purchase)
+            .replace("{{ donation_notice }}", DONATION_NOTICE)
+            .replace("{{ wallets }}", wallets or "<li>Адреса пока не настроены.</li>"))
+    return HTMLResponse(page, headers={
         "Content-Security-Policy": CSP,
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
@@ -92,7 +106,9 @@ async def library(request: Request, response: Response, user_id: WebUser,
     plan_info = {}
     if plan == "pro" or expires:
         plan_info.update(pro_expires_at=expires, plan_detail=status.detail)
-    if state.pro_bot_url and (plan == "free" or (plan == "pro" and expires)):
+    if state.settings.beta_donate_mode:
+        plan_info["plan_label"] = BETA_STATUS
+    elif state.pro_bot_url and (plan == "free" or (plan == "pro" and expires)):
         plan_info["pro_bot_url"] = state.pro_bot_url
     return {
         "plan": plan,

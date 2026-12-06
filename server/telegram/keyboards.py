@@ -18,9 +18,12 @@ LINK = "🔗 Привязать консоль"
 CHEATS = "🎮 Читы AOB"
 PURCHASE = "⭐ Оформить Pro"
 PLAN = "⭐ Мой тариф"
+DONATE = "☕ Поддержать проект"
+FEEDBACK = "💬 Обратная связь"
 ADMIN = "👑 Админ-панель"
 
 USER_ACTIONS = {"saves": SAVES, "adapt": ADAPT, "web": WEB, "link": LINK, "cheats": CHEATS, "plan": PLAN}
+USER_ACTIONS["feedback"] = FEEDBACK
 USER_ACTIONS["help"] = "Как установить Cloud Companion"
 USER_ACTIONS["recovery"] = "Резервная копия ключа PS4"
 ADMIN_ACTIONS = {"admin": ADMIN, "users": "Список пользователей", "setplan": "Изменить тариф",
@@ -30,7 +33,7 @@ PLAN_LABELS = {"admin": "👑 Admin", "pro": "⭐ Pro", "free": "🆓 Free"}
 
 
 def menu(is_admin, *, show_pro=False):
-    rows = [[SAVES, ADAPT], [WEB, LINK], [CHEATS, PLAN]]
+    rows = [[SAVES, ADAPT], [WEB, LINK], [CHEATS, PLAN], [DONATE, FEEDBACK]]
     if show_pro:
         rows.append([PURCHASE])
     if is_admin:

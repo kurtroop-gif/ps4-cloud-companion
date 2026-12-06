@@ -4,6 +4,9 @@ from typing import NamedTuple
 from server.config import FREE_GAME_LIMIT
 
 
+BETA_STATUS = "🎁 Ранний доступ (все функции открыты бесплатно)"
+
+
 class PlanStatus(NamedTuple):
     plan: str
     pro_expires_at: str | None = None
@@ -28,6 +31,8 @@ def account_plan_status(account, *, now=None):
 async def plan_status(state, user_id):
     if user_id in state.settings.admin_ids:
         return PlanStatus("admin")
+    if state.settings.beta_donate_mode:
+        return PlanStatus("beta")
     return account_plan_status(await state.db.account_plan(user_id))
 
 

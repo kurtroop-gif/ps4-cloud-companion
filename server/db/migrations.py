@@ -1,4 +1,14 @@
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS feedback_limits (
+    telegram_id INTEGER PRIMARY KEY,
+    sent_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback_messages (
+    admin_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    telegram_id INTEGER NOT NULL,
+    PRIMARY KEY (admin_id, message_id)
+);
 CREATE TABLE IF NOT EXISTS devices (
     device_id TEXT PRIMARY KEY,
     console_name TEXT,

@@ -8,6 +8,7 @@ from server.main import app
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("BOT_TOKEN", "")
+    monkeypatch.setenv("BETA_DONATE_MODE", "false")
     for price in ("PRO_STARS_30D", "PRO_STARS_365D", "PRO_STARS_LIFETIME"):
         monkeypatch.setenv(price, "0")
     monkeypatch.setenv("ALLOW_HTTP_RESTORE", "false")

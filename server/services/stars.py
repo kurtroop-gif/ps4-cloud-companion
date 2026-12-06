@@ -10,6 +10,8 @@ PAYLOAD = re.compile(r"pro:([1-9][0-9]{0,18}):(0|30|365):([1-9][0-9]{0,18}):[0-9
 
 
 def offers(settings):
+    if settings.beta_donate_mode:
+        return {}
     return {days: amount for days, amount in (
         (30, settings.pro_stars_30d), (365, settings.pro_stars_365d), (0, settings.pro_stars_lifetime),
     ) if amount}

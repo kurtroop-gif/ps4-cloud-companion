@@ -79,7 +79,8 @@ async def exchange_session(request: Request, payload: WebLink):
     response = Response(status_code=204, headers={"Cache-Control": "no-store"})
     cookie_options = session_cookie_options(request)
     response.delete_cookie(COOKIE, path="/dashboard/api", **cookie_options)
-    response.set_cookie(COOKIE, session, max_age=SESSION_TTL, path="/dashboard", **cookie_options)
+    response.delete_cookie(COOKIE, path="/dashboard", **cookie_options)
+    response.set_cookie(COOKIE, session, max_age=SESSION_TTL, path="/", **cookie_options)
     return response
 
 
@@ -87,6 +88,6 @@ async def exchange_session(request: Request, payload: WebLink):
 async def end_session(request: Request, user_id: WebUser):
     await request.app.state.db.delete_web_session(digest(request.cookies[COOKIE]))
     response = Response(status_code=204, headers={"Cache-Control": "no-store"})
-    for path in ("/dashboard", "/dashboard/api"):
+    for path in ("/", "/dashboard", "/dashboard/api"):
         response.delete_cookie(COOKIE, path=path, **session_cookie_options(request))
     return response

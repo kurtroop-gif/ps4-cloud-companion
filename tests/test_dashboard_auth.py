@@ -82,7 +82,7 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     from aiogram.types import CallbackQuery, MessageEntity
 
     from server.services.accounts import get_account
-    from server.telegram.keyboards import ADMIN, LINK, PLAN
+    from server.telegram.keyboards import ADMIN, DONATE, FEEDBACK, LINK, PLAN
 
     headers = link_console(client, 7)
     login(client, 7)
@@ -122,7 +122,8 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
 
     [start] = request_bot(7, text="/start")
     labels = [key.text for row in start.reply_markup.keyboard for key in row]
-    assert len(labels) == 6 and ADMIN not in labels and start.reply_markup.is_persistent
+    assert {DONATE, FEEDBACK} <= set(labels)
+    assert ADMIN not in labels and start.reply_markup.is_persistent
     [help_reply] = request_bot(7, text="/help")
     assert help_reply.text == start.text
     assert start.parse_mode == "HTML" and start.link_preview_options.is_disabled

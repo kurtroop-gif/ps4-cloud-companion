@@ -6,14 +6,16 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LabeledPri
 
 from server.config import FREE_GAME_LIMIT, USER_QUOTA
 from server.services.accounts import is_banned
-from server.services.plans import plan_status
+from server.services.plans import BETA_STATUS, plan_status
 from server.services.stars import TERMS, invoice_payload, invoice_term, offers
 from server.telegram.keyboards import PLAN, PLAN_LABELS, PURCHASE
 
 logger = logging.getLogger("uvicorn.error")
 
 
-def plan_text(status):
+def plan_text(status, settings):
+    if settings.beta_donate_mode:
+        return BETA_STATUS
     return f"Тариф: {PLAN_LABELS[status.plan]}{status.detail}"
 
 
@@ -30,6 +32,9 @@ def build_stars_router(state):
     @router.message(CommandStart(deep_link=True, magic=F.args == "pro"))
     async def choose_pro(message):
         status = await plan_status(state, message.from_user.id)
+        if settings.beta_donate_mode:
+            await message.answer(plan_text(status, settings))
+            return
         prices = offers(settings)
         quota = USER_QUOTA // 1024**2
         unlimited = "Безлимит игр, версий и профилей PS4. Облачное хранилище без квоты аккаунта."
@@ -37,7 +42,7 @@ def build_stars_router(state):
                   "Хранятся все версии этих игр." if status.plan == "free" else unlimited)
         admin_notice = "Права администратора активны.\n" if status.plan == "admin" else ""
         lines = [
-            f"{plan_text(status)}\n{admin_notice}{limits}",
+            f"{plan_text(status, settings)}\n{admin_notice}{limits}",
             f"Pro\n{unlimited} На Free доступны {FREE_GAME_LIMIT} последних игр и {quota} МиБ.",
         ]
         if prices:
@@ -101,7 +106,7 @@ def build_stars_router(state):
             )
             status = await plan_status(state, user_id) if credited else None
         if status:
-            await message.answer("Оплата получена.\n" + plan_text(status))
+            await message.answer("Оплата получена.\n" + plan_text(status, settings))
 
     @router.message(Command("paysupport"))
     async def payment_support(message):
