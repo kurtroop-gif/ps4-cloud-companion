@@ -92,7 +92,9 @@ async def lifespan(app: FastAPI):
                 else:
                     if identity.username:
                         state.pro_bot_url = f"https://t.me/{identity.username}?start=pro"
-            await register_menu(bot, settings.admin_ids, show_pro=show_pro)
+            await register_menu(
+                bot, settings.admin_ids, beta_donate_mode=settings.beta_donate_mode, show_pro=show_pro,
+            )
         else:
             logger.warning("BOT_TOKEN is empty; Telegram polling is disabled")
         yield

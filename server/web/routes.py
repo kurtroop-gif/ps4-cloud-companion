@@ -71,11 +71,12 @@ async def dashboard(request: Request):
         '<button type="button" data-copy-wallet>Копировать</button></li>'
         for network, address in settings.donation_wallets
     )
-    purchase = "" if settings.beta_donate_mode else (
-        '<a id="pro-purchase" hidden>Оформить или продлить Pro</a>'
+    plan_block = "" if settings.beta_donate_mode else (
+        '<div><p id="plan" class="muted"></p>'
+        '<a id="pro-purchase" hidden>Оформить или продлить Pro</a></div>'
     )
     page = (HTML.replace("{{ installer }}", installer)
-            .replace("{{ purchase }}", purchase)
+            .replace("{{ plan_block }}", plan_block)
             .replace("{{ donation_notice }}", DONATION_NOTICE)
             .replace("{{ wallets }}", wallets or "<li>Адреса пока не настроены.</li>"))
     return HTMLResponse(page, headers={

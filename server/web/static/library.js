@@ -312,7 +312,8 @@ async function loadLibrary() {
       targets.append(option);
     }
   }
-  get("plan").textContent = library.plan_label || ("Тариф: " + planLabels[library.plan] + (library.plan_detail || ""));
+  const plan = get("plan");
+  if (plan) plan.textContent = "Тариф: " + planLabels[library.plan] + (library.plan_detail || "");
   const purchase = get("pro-purchase");
   if (purchase) {
     purchase.hidden = !library.pro_bot_url;

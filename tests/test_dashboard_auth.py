@@ -122,7 +122,7 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
 
     [start] = request_bot(7, text="/start")
     labels = [key.text for row in start.reply_markup.keyboard for key in row]
-    assert {DONATE, FEEDBACK} <= set(labels)
+    assert {DONATE, FEEDBACK, PLAN} <= set(labels)
     assert ADMIN not in labels and start.reply_markup.is_persistent
     [help_reply] = request_bot(7, text="/help")
     assert help_reply.text == start.text

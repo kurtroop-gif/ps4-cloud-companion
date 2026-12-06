@@ -30,7 +30,10 @@ def build_feedback_router(app):
     settings = app.settings
 
     def main_menu(user_id):
-        return menu(user_id in settings.admin_ids, show_pro=bool(offers(settings)))
+        return menu(
+            user_id in settings.admin_ids, beta_donate_mode=settings.beta_donate_mode,
+            show_pro=bool(offers(settings)),
+        )
 
     async def feedback_recipient(message):
         if message.from_user.id != settings.admin_telegram_id or not message.reply_to_message:

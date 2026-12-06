@@ -9,7 +9,7 @@ from aiogram.types import Chat, Message, PhotoSize, Update, User
 from server.main import app
 from server.services.plans import BETA_STATUS
 from server.telegram.handlers.feedback import CANCEL
-from server.telegram.keyboards import DONATE, FEEDBACK, PURCHASE
+from server.telegram.keyboards import DONATE, FEEDBACK, PLAN, PURCHASE
 from server.telegram.runtime import build_dispatcher
 from tests.dashboard_helpers import feed_commands, link_console, login, upload_game
 
@@ -30,15 +30,16 @@ def test_beta_upload_and_donation_cards(client, monkeypatch):
     assert len(library["games"]) == 7 and library["plan_label"] == BETA_STATUS
     assert "pro_bot_url" not in library
     dashboard = client.get("/dashboard").text
-    assert 'id="pro-purchase"' not in dashboard
+    assert 'id="pro-purchase"' not in dashboard and 'id="plan"' not in dashboard
     assert "<code>fixture&lt;&amp;</code>" in dashboard and "data-copy-wallet" in dashboard
 
     start, pro, donate = client.portal.call(
         feed_commands, monkeypatch, [(7, "/start"), (7, "/pro"), (7, DONATE)],
     )
     buttons = {button.text for row in start.reply_markup.keyboard for button in row}
-    assert {DONATE, FEEDBACK} <= buttons and PURCHASE not in buttons
-    assert BETA_STATUS in start.text and pro.text == BETA_STATUS and pro.reply_markup is None
+    assert {DONATE, FEEDBACK} <= buttons and {PLAN, PURCHASE}.isdisjoint(buttons)
+    assert all(button.text != PLAN for row in donate.reply_markup.keyboard for button in row)
+    assert BETA_STATUS not in start.text and pro.text == BETA_STATUS and pro.reply_markup is None
     assert "<code>fixture&lt;&amp;</code>" in donate.text and donate.parse_mode == "HTML"
 
 

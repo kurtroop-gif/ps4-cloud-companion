@@ -32,9 +32,10 @@ ADMIN_ACTIONS = {"admin": ADMIN, "users": "Список пользователе
 PLAN_LABELS = {"admin": "👑 Admin", "pro": "⭐ Pro", "free": "🆓 Free"}
 
 
-def menu(is_admin, *, show_pro=False):
-    rows = [[SAVES, ADAPT], [WEB, LINK], [CHEATS, PLAN], [DONATE, FEEDBACK]]
-    if show_pro:
+def menu(is_admin, *, beta_donate_mode=False, show_pro=False):
+    plan_row = [CHEATS] if beta_donate_mode else [CHEATS, PLAN]
+    rows = [[SAVES, ADAPT], [WEB, LINK], plan_row, [DONATE, FEEDBACK]]
+    if show_pro and not beta_donate_mode:
         rows.append([PURCHASE])
     if is_admin:
         rows.append([ADMIN])
@@ -44,11 +45,12 @@ def menu(is_admin, *, show_pro=False):
     )
 
 
-async def register_menu(bot, admin_ids, *, show_pro=False):
+async def register_menu(bot, admin_ids, *, beta_donate_mode=False, show_pro=False):
     user_commands = [BotCommand(command="start", description="Главное меню"),
-                     *(BotCommand(command=key, description=value) for key, value in USER_ACTIONS.items())]
+                     *(BotCommand(command=key, description=value) for key, value in USER_ACTIONS.items()
+                       if not (beta_donate_mode and key == "plan"))]
     user_commands.append(BotCommand(command="paysupport", description="Поддержка по оплате"))
-    if show_pro:
+    if show_pro and not beta_donate_mode:
         user_commands.append(BotCommand(command="pro", description="Оформить или продлить Pro за Stars"))
     admin_commands = user_commands + [
         BotCommand(command=key, description=value) for key, value in ADMIN_ACTIONS.items()

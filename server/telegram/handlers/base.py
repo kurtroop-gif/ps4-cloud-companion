@@ -38,7 +38,10 @@ def build_base_router(state):
         installer = f'<a href="{escape(url)}">Скачайте PKG</a>' if url else (
             f'<a href="{escape(state.settings.dashboard_base_url + "/install")}">Скачайте PKG</a>'
         )
-        pro_help = "" if state.settings.beta_donate_mode else "/pro — покупка и продление Pro\n"
+        beta_mode = state.settings.beta_donate_mode
+        plan_block = "" if beta_mode else (
+            f"\n/pro — покупка и продление Pro\n\n<b>{escape(plan_text(status, state.settings))}</b>"
+        )
         await message.answer(
             "<b>Cloud Companion для PS4</b>\n"
             "Фоновые облачные бэкапы с E2E-шифрованием AES-256-CTR. "
@@ -54,11 +57,13 @@ def build_base_router(state):
             "<b>Команды</b>\n"
             "/saves — сохранения · /web — дашборд\n"
             "/cheats — читы и AOB · /recovery — ключ\n"
-            "/feedback — обратная связь\n"
-            f"{pro_help}\n<b>{escape(plan_text(status, state.settings))}</b>",
+            f"/feedback — обратная связь{plan_block}",
             parse_mode="HTML",
             link_preview_options=LinkPreviewOptions(is_disabled=True),
-            reply_markup=menu(status.plan == "admin", show_pro=bool(offers(state.settings)) and can_purchase(status)),
+            reply_markup=menu(
+                status.plan == "admin", beta_donate_mode=beta_mode,
+                show_pro=bool(offers(state.settings)) and can_purchase(status),
+            ),
         )
 
     async def reply_to_pairing(message: Message, code: str):
