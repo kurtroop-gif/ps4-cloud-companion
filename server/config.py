@@ -2,7 +2,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DONATION_NETWORKS = ("TON", "TRON", "SOL", "EVM", "BTC")
@@ -50,12 +50,15 @@ class Settings:
 
     @classmethod
     def load(cls) -> "Settings":
-        load_dotenv(PROJECT_ROOT / ".env")
+        env_file = PROJECT_ROOT / ".env"
+        # Donation destinations are read literally from the local file.
+        file_settings = dotenv_values(env_file, interpolate=False)
+        load_dotenv(env_file)
         return cls(
             beta_donate_mode=os.getenv("BETA_DONATE_MODE", "true").strip().lower() == "true",
             donation_wallets=tuple(
                 (network, address) for network in DONATION_NETWORKS
-                if (address := os.getenv(f"DONATE_{network}", "").strip())
+                if (address := (file_settings.get(f"DONATE_{network}") or "").strip())
             ),
             admin_telegram_id=int(os.getenv("ADMIN_TELEGRAM_ID", "").strip() or "7447435293"),
             pro_stars_30d=stars_price("PRO_STARS_30D"),

@@ -6,12 +6,25 @@ from aiogram import Bot
 from aiogram.methods import CopyMessage, SendMessage
 from aiogram.types import Chat, Message, PhotoSize, Update, User
 
+from server.config import Settings
 from server.main import app
 from server.services.plans import BETA_STATUS
 from server.telegram.handlers.feedback import CANCEL
 from server.telegram.keyboards import DONATE, FEEDBACK, PLAN, PURCHASE
 from server.telegram.runtime import build_dispatcher
 from tests.dashboard_helpers import feed_commands, link_console, login, upload_game
+
+
+def test_donation_wallets_are_loaded_only_from_dotenv(tmp_path, monkeypatch):
+    config = tmp_path / ".env"
+    config.write_text("DONATE_EVM=fixture-file\nDONATE_TON=\n", encoding="utf-8")
+    monkeypatch.setattr("server.config.PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("DONATE_EVM", "fixture-environment")
+    monkeypatch.setenv("DONATE_TON", "fixture-ignored")
+    settings = Settings.load()
+    config.write_text("DONATE_EVM=fixture-next-start\n", encoding="utf-8")
+    assert settings.donation_wallets == (("EVM", "fixture-file"),)
+    assert Settings.load().donation_wallets == (("EVM", "fixture-next-start"),)
 
 
 def test_beta_upload_and_donation_cards(client, monkeypatch):
