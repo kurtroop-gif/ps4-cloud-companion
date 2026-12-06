@@ -88,7 +88,7 @@ def test_admin_toggle_and_global_ban(client, monkeypatch):
     login(client, 7)
     assert upload_game(client, headers, SOURCE).status_code == 201
     preban_link = client.portal.call(issue_link, app.state.db, "https://companion.test", 7)
-    notice = "🚫 Вы заблокированы администратором. Для уточнения причин обратитесь: @support_fixture"
+    notice = "🚫 Вы заблокированы администратором. Для уточнения причин напишите боту через /feedback."
 
     async def feed(user_id, *, text=None, data=None):
         bot = Bot("123456:fixture")

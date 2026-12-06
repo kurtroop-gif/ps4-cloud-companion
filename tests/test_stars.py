@@ -2,6 +2,7 @@ import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from unittest.mock import AsyncMock
 
 import pytest
 from aiogram import Bot
@@ -12,7 +13,7 @@ from starlette.datastructures import State
 
 from server.main import app
 from server.services.plans import effective_plan
-from server.telegram.keyboards import PLAN
+from server.telegram.keyboards import PLAN, register_menu
 from server.telegram.runtime import build_dispatcher
 from tests.dashboard_helpers import feed_commands, link_console, login, upload_game
 
@@ -147,12 +148,41 @@ def test_plan_card_entry_points_and_admin_offers(client, monkeypatch):
         assert all(button.text in reply.text for button in buttons)
 
 
-def test_custom_admin_contact_in_payment_support_and_ban_notice(client, monkeypatch):
+@pytest.mark.parametrize("beta_donate_mode", [False, True])
+def test_command_menu_payment_support_scopes(client, beta_donate_mode):
+    bot = AsyncMock()
+    client.portal.call(partial(register_menu, bot, [42], beta_donate_mode=beta_donate_mode, show_pro=True))
+    published = {
+        getattr(call.kwargs["scope"], "chat_id", None): {item.command for item in call.args[0]}
+        for call in bot.set_my_commands.await_args_list
+    }
+    assert set(published) == {None, 42}
+    for commands in published.values():
+        assert {"feedback", "donate"} <= commands
+        assert {"paysupport", "pro", "plan"} & commands == (
+            set() if beta_donate_mode else {"paysupport", "pro", "plan"}
+        )
+    assert "admin" in published[42] and "admin" not in published[None]
+
+
+@pytest.mark.parametrize("beta_donate_mode", [False, True])
+def test_anonymous_payment_support_including_banned_users(client, monkeypatch, beta_donate_mode):
+    monkeypatch.setattr(app.state, "settings", replace(app.state.settings, beta_donate_mode=beta_donate_mode))
+    submit = AsyncMock()
+    monkeypatch.setattr("server.telegram.handlers.feedback.submit_feedback", submit)
     client.portal.call(app.state.db.remember_telegram_user, 8, "Fixture", None)
     assert client.portal.call(app.state.db.set_ban, 8, True)
-    support, blocked, blocked_support = client.portal.call(
-        feed_commands, monkeypatch, [(7, "/paysupport"), (8, PLAN), (8, "/paysupport")],
+    support, blocked, blocked_support, sent, still_blocked, feedback = client.portal.call(
+        feed_commands, monkeypatch,
+        [(7, "/paysupport"), (8, PLAN), (8, "/paysupport"), (8, "Вопрос об оплате"), (8, "/web"), (8, "/feedback")],
     )
-    assert "Поддержка по оплате: @support_fixture" in support.text
-    assert "заблокированы" in blocked.text and "@support_fixture" in blocked.text
-    assert blocked_support.text == support.text
+    assert all("@support_fixture" not in reply.text for reply in (
+        support, blocked, blocked_support, sent, still_blocked, feedback,
+    ))
+    assert "дату и сумму" in support.text and blocked_support.text == support.text
+    assert "заблокированы" in blocked.text and "/feedback" in blocked.text
+    assert "Обращение отправлено" in sent.text and sent.reply_markup.remove_keyboard
+    assert still_blocked.text == blocked.text
+    assert "Отправьте текст" in feedback.text
+    submit.assert_awaited_once()
+    assert submit.await_args.args[1] == 8

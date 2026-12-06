@@ -11,14 +11,13 @@ async def is_banned(state, user_id):
     return await state.db.is_banned(user_id)
 
 
-def ban_notice(settings):
-    return ("🚫 Вы заблокированы администратором. Для уточнения причин обратитесь: "
-            + (settings.admin_contact or "к администратору"))
+def ban_notice():
+    return "🚫 Вы заблокированы администратором. Для уточнения причин напишите боту через /feedback."
 
 
 async def require_access(state, user_id):
     if await is_banned(state, user_id):
-        raise HTTPException(403, ban_notice(state.settings), headers={"Cache-Control": "no-store"})
+        raise HTTPException(403, ban_notice(), headers={"Cache-Control": "no-store"})
 
 
 async def set_ban(state, user_id, banned):

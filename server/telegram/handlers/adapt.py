@@ -138,7 +138,7 @@ def build_adapt_router(state):
             return
         clear(owner)
         if await is_banned(state, owner):
-            await message.answer(ban_notice(state.settings), parse_mode=None)
+            await message.answer(ban_notice(), parse_mode=None)
             return
         try:
             async with state.conversion_slots:

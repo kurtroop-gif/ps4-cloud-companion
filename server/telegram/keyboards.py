@@ -49,7 +49,9 @@ async def register_menu(bot, admin_ids, *, beta_donate_mode=False, show_pro=Fals
     user_commands = [BotCommand(command="start", description="Главное меню"),
                      *(BotCommand(command=key, description=value) for key, value in USER_ACTIONS.items()
                        if not (beta_donate_mode and key == "plan"))]
-    user_commands.append(BotCommand(command="paysupport", description="Поддержка по оплате"))
+    user_commands.append(BotCommand(command="donate", description=DONATE))
+    if not beta_donate_mode:
+        user_commands.append(BotCommand(command="paysupport", description="Поддержка по оплате"))
     if show_pro and not beta_donate_mode:
         user_commands.append(BotCommand(command="pro", description="Оформить или продлить Pro за Stars"))
     admin_commands = user_commands + [

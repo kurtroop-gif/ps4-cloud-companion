@@ -98,7 +98,7 @@ def build_stars_router(state):
                             payment.currency, payment.total_amount)
         if days is None or not payment.telegram_payment_charge_id:
             logger.error("Received a Telegram Stars receipt that did not match its invoice")
-            await message.answer("Не удалось сверить платёж. Обратитесь в /paysupport.")
+            await message.answer("Не удалось сверить платёж. Напишите через /feedback и укажите дату и сумму из квитанции Telegram.")
             return
         async with state.user_locks[user_id]:
             credited = await state.db.apply_stars_payment(
@@ -107,13 +107,5 @@ def build_stars_router(state):
             status = await plan_status(state, user_id) if credited else None
         if status:
             await message.answer("Оплата получена.\n" + plan_text(status, settings))
-
-    @router.message(Command("paysupport"))
-    async def payment_support(message):
-        contact = settings.admin_contact or "администратор сервера"
-        await message.answer(
-            f"Поддержка по оплате: {contact}. Укажите дату и сумму из квитанции Telegram.",
-            parse_mode=None,
-        )
 
     return router

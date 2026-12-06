@@ -4,8 +4,9 @@ from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove
 
+from server.services.accounts import is_banned
 from server.services.donations import DONATION_NOTICE
 from server.services.feedback import (
     RATE_NOTICE,
@@ -50,6 +51,7 @@ def build_feedback_router(app):
         else:
             await message.answer("Ответ доставлен.")
 
+    @router.message(Command("donate"))
     @router.message(F.text == DONATE)
     async def donations(message, state):
         await state.clear()
@@ -60,18 +62,36 @@ def build_feedback_router(app):
             parse_mode="HTML", reply_markup=main_menu(message.from_user.id),
         )
 
+    return router
+
+
+def build_feedback_form_router(app):
+    router = Router(name="feedback_form")
+    settings = app.settings
+
+    async def closing_keyboard(user_id):
+        if await is_banned(app, user_id):
+            return ReplyKeyboardRemove()
+        return menu(
+            user_id in settings.admin_ids, beta_donate_mode=settings.beta_donate_mode,
+            show_pro=bool(offers(settings)),
+        )
+
+    @router.message(Command("paysupport"))
     @router.message(Command("feedback"))
     @router.message(F.text == FEEDBACK)
-    async def start(message, state):
+    async def start(message, state, command=None):
         await state.set_state(FeedbackForm.waiting)
         keyboard = ReplyKeyboardMarkup(keyboard=[[KeyboardButton(text=CANCEL)]], resize_keyboard=True)
-        await message.answer("Отправьте текст, фото или документ. К вложению можно добавить подпись.",
-                             reply_markup=keyboard)
+        prompt = "Отправьте текст, фото или документ. К вложению можно добавить подпись."
+        if command and command.command == "paysupport":
+            prompt = f"💬 Обратная связь по оплате. Укажите дату и сумму из квитанции Telegram.\n{prompt}"
+        await message.answer(prompt, reply_markup=keyboard)
 
     @router.message(FeedbackForm.waiting, F.text == CANCEL)
     async def cancel(message, state):
         await state.clear()
-        await message.answer("Обращение отменено.", reply_markup=main_menu(message.from_user.id))
+        await message.answer("Обращение отменено.", reply_markup=await closing_keyboard(message.from_user.id))
 
     @router.message(FeedbackForm.waiting)
     async def receive(message, state):
@@ -87,6 +107,6 @@ def build_feedback_router(app):
         else:
             await state.clear()
             await message.answer("Обращение отправлено. Ответ придёт сюда.",
-                                 reply_markup=main_menu(message.from_user.id))
+                                 reply_markup=await closing_keyboard(message.from_user.id))
 
     return router
