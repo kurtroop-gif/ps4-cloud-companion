@@ -5,15 +5,15 @@ PS4_LD ?= $(or $(shell command -v ld.lld-18 || command -v ld.lld),$(wildcard $(O
 
 WARNINGS := -Wall -Wextra -Wpedantic -Werror
 COMMON_FLAGS := -std=c11 -O2 $(WARNINGS) -DAES256=1 -DCBC=0 -DECB=0 -DCTR=1
-CORE := core/aob.c core/aob_porter.c core/config.c core/crypto.c core/protocol.c core/sfo.c core/sav1.c \
+CORE := core/aob.c core/aob_porter.c core/config.c core/crypto.c core/protocol.c core/sfo.c core/sav1.c core/prx.c \
         core/vendor/tiny-aes/aes.c core/vendor/sha256/sha256.c
-NET := net/http.c net/pairing.c net/profiles.c net/recovery_key.c net/uploads.c net/restore.c net/catalog.c
+NET := net/http.c net/pairing.c net/profiles.c net/recovery_key.c net/uploads.c net/restore.c net/catalog.c net/prx_release.c
 SYNC := sync/backup.c sync/save_schedule.c sync/cheats.c sync/restore.c sync/safety_net_rules.c sync/sync_state.c sync/key_transfer.c
-COMMON := $(CORE) $(NET) $(SYNC) platform/config_file.c platform/config_migration.c platform/save_file.c platform/text_file.c platform/worker_lock.c
+COMMON := $(CORE) $(NET) $(SYNC) platform/config_file.c platform/config_migration.c platform/save_file.c platform/text_file.c platform/worker_lock.c platform/prx_update.c
 HEADERS := $(wildcard core/*.h core/vendor/*/*.h net/*.h sync/*.h platform/*.h platform/ps4/*.h)
 HOST_BACKEND := $(wildcard platform/linux_mock/*.c)
 PS4_BACKEND := $(wildcard platform/ps4/*.c)
-PS4_SOURCES := $(COMMON) sync/worker.c sync/scan.c sync/queue.c $(PS4_BACKEND)
+PS4_SOURCES := $(COMMON) sync/worker.c sync/scan.c sync/queue.c sync/prx_update.c $(PS4_BACKEND)
 PS4_OBJECTS := $(addprefix build/ps4/,$(PS4_SOURCES:.c=.o))
 
 .PHONY: host_test ps4 check_toolchain clean
@@ -22,7 +22,7 @@ host_test: build/host_test build/installer_test
 	./build/installer_test
 	$(PYTHON) tests/run_integration.py "$(CURDIR)/build/host_test"
 
-build/host_test: $(COMMON) $(HOST_BACKEND) tests/host_test.c tests/sync_test.c tests/worker_lock_test.c $(HEADERS) Makefile
+build/host_test: $(COMMON) $(HOST_BACKEND) tests/host_test.c tests/sync_test.c tests/worker_lock_test.c tests/prx_update_test.c $(HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(COMMON_FLAGS) $(CFLAGS) $$(curl-config --cflags) -pthread \
 	    $(filter %.c,$^) $(LDFLAGS) $$(curl-config --libs) -o $@

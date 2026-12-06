@@ -67,3 +67,26 @@ python -m uvicorn server.main:app --host 0.0.0.0 --port 8010 --no-access-log
 `/data/cloud_companion/fingerprints/CUSAxxxxx`. Если игра не предоставляет
 fingerprint или SaveData отклоняет монтирование, слот пропускается с записью
 в журнал. Успешные отправки сохраняются в `sync_state.txt`.
+
+## Выпуск клиентского релиза
+
+Увеличьте `CLIENT_VERSION` в `client/core/version.h` и отправьте коммит с
+изменениями клиента в `origin/main`. На машине с OpenOrbis, доступом к
+`xe-oracle` и авторизованным `gh` запустите:
+
+```bash
+OO_PS4_TOOLCHAIN=/path/to/OpenOrbis/PS4Toolchain \
+INSTALL_BASE_URL=https://companion.example \
+PYTHON="$PWD/.venv/bin/python" scripts/publish_client_release.sh
+```
+
+Команда собирает PRX и установщик, публикует их на GitHub и атомарно заменяет
+`storage/releases/` на VPS. После публикации она удаляет предыдущие GitHub
+Releases и их теги. Обычный серверный деплой эту команду не запускает.
+
+Установщик доступен по `/downloads/PS4_Cloud_Companion_Installer.pkg`.
+До публикации можно указать резервную HTTPS-ссылку `INSTALLER_PKG_URL`.
+Для перехода с версии без OTA один раз установите новый PKG или обновите
+PRX вручную через FTP. После привязки консоль проверяет релиз за пределами
+30-секундного окна запуска и загружает его по HTTPS с проверкой сертификата.
+После успешной замены запустите игру заново.

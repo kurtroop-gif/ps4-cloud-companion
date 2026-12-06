@@ -351,6 +351,7 @@ static int restore_fixture(void *context, const char *staged, const char *title_
 }
 
 void test_worker_lock(void);
+void test_prx_update(void);
 
 int main(int argc, char **argv)
 {
@@ -391,6 +392,7 @@ int main(int argc, char **argv)
         test_packer();
         test_sync_storage();
         test_worker_lock();
+        test_prx_update();
         test_restore_startup_window();
         puts("AES-256-CTR, SHA-256, container, AOB, protocol, SFO, SAV1 and sync storage tests passed.");
     }

@@ -6,6 +6,11 @@ sdk=$1
 tool=$sdk/bin/linux/PkgTool.Core
 id=BREW64010
 content=IV0000-${id}_00-CLOUDCOMPANION01
+version=$(sed -n 's/^#define CLIENT_VERSION "\([0-9.]*\)"$/\1/p' core/version.h)
+major=${version%%.*}
+minor_patch=${version#*.}
+minor=${minor_patch%%.*}
+app_version=$(printf '%02d.%02d' "$major" "$minor")
 cd build/installer
 mkdir -p sce_sys/about
 assets=$sdk/samples/hello_world/sce_sys
@@ -20,12 +25,12 @@ integer APP_TYPE 1
 integer ATTRIBUTE 0
 integer DOWNLOAD_DATA_SIZE 0
 integer SYSTEM_VER 0
-string APP_VER 8 01.00
+string APP_VER 8 "$app_version"
 string CATEGORY 4 gd
 string CONTENT_ID 48 "$content"
 string TITLE 128 'Cloud Companion Installer'
 string TITLE_ID 12 "$id"
-string VERSION 8 01.00
+string VERSION 8 "$app_version"
 "$sdk/bin/linux/create-gp4" -out package.gp4 --content-id="$content" \
     --files "eboot.bin sce_sys/about/right.sprx $sfo sce_sys/icon0.png"
 "$tool" pkg_build package.gp4 .

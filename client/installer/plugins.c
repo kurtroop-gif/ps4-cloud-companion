@@ -5,8 +5,6 @@
 #include <string.h>
 #include <strings.h>
 
-static const char old_prx[] = "/data/GoldHEN/plugins/cloud_companion.prx";
-
 static void trim_end(char *value)
 {
     size_t end = strlen(value);
@@ -35,9 +33,9 @@ int update_plugins(FILE *input, FILE *output)
         if (*value == '[') {
             in_default = !strcasecmp(value, "[default]");
             in_shell = !strcasecmp(value, "[NPXS20001]");
-        } else if (in_default || in_shell) {
+        } else {
             char *key = content(value, "=");
-            if (!strcmp(key, INSTALLER_PRX) || !strcmp(key, old_prx))
+            if (!strcmp(key, LEGACY_INSTALLER_PRX) || ((in_default || in_shell) && !strcmp(key, INSTALLER_PRX)))
                 continue;
         }
         if (fputs(line, output) == EOF)

@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import re
+from html import escape
 from pathlib import Path
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from server.models.saves import save_info
 from server.schemas.web import PlanChange
 from server.security import TITLE_PATTERN
 from server.services.accounts import list_accounts, require_access
+from server.services.client_releases import installer_url
 from server.services.file_limits import limit_http_files
 from server.services.library import download_save, grouped_library
 from server.services.plans import change_plan, effective_plan, game_limit, plan_status
@@ -60,7 +62,9 @@ async def dashboard(request: Request):
     owner = await session_owner(request)
     if owner is not None:
         await require_access(request.app.state, owner)
-    return HTMLResponse(HTML, headers={
+    url = installer_url(request.app.state)
+    installer = f'<a href="{escape(url)}">Скачать установщик PS4</a>' if url else ""
+    return HTMLResponse(HTML.replace("{{ installer }}", installer), headers={
         "Content-Security-Policy": CSP,
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",

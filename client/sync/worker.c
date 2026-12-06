@@ -1,6 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "worker.h"
+#include "prx_update.h"
+#include "../core/version.h"
+#include "../platform/prx_update.h"
 #include "backup.h"
 #include "queue.h"
 #include "key_transfer.h"
@@ -209,7 +212,7 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
     ConsoleProfile *profiles = rosters + CONSOLE_PROFILE_LIMIT;
     size_t previous_count = SIZE_MAX;
     int registration_pending = 1, scan_report_pending = 1, sync_halted = 0;
-    int announced_queue_ready = 0;
+    int announced_queue_ready = 0, prx_update_attempted = 0;
     int configured_restore_attempted = 0, folder_backup_attempted = 0;
     char title_id[10];
     const int known_title = !platform_savedata_current_title(title_id);
@@ -253,6 +256,8 @@ static void monitor_saves(const char *config_path, const char *staging_root, con
         int32_t foreground;
         int have_foreground = !platform_savedata_foreground_user(&foreground);
         int network_ready = !sync_halted && !atomic_load(stopping) && (!known_title || have_foreground);
+        if (!prx_update_attempted && !atomic_load(stopping) && platform_restore_startup_ready())
+            prx_update_attempted = sync_prx_update(config);
         int restore_attempted = 0;
         if (have_foreground && network_ready && platform_restore_startup_ready()) {
             if (!announced_queue_ready) {
@@ -312,6 +317,10 @@ void sync_worker_run(const char *config_path, const char *staging_root, const ch
                      PlatformConfig *config, const atomic_bool *stopping, WorkerLock *lock)
 {
     platform_log_checkpoint("Worker deferring startup I/O for 15 seconds");
-    if (wait_tick(stopping, WORKER_STARTUP_DELAY, lock))
+    if (wait_tick(stopping, WORKER_STARTUP_DELAY, lock)) {
+        platform_log("Cloud Companion v" CLIENT_VERSION);
+        if (platform_prx_cleanup(COMPANION_PRX_PATH))
+            platform_log("Could not clean up PRX update files");
         monitor_saves(config_path, staging_root, state_path, config, stopping, lock);
+    }
 }

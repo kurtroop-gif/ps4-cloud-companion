@@ -5,7 +5,7 @@ from weakref import WeakValueDictionary
 
 from fastapi import FastAPI
 
-from .api import auth, catalog, devices, saves, sync
+from .api import auth, catalog, client_releases, devices, saves, sync
 from .cheat_indexer import seed_rows
 from .config import Settings
 from .database import Database
@@ -119,7 +119,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PS4 Cloud Companion", lifespan=lifespan)
-for module in (auth, devices, saves, sync, catalog, web_auth, routes, adaptation, recovery, aob, install):
+for module in (auth, devices, saves, sync, catalog, client_releases, web_auth, routes, adaptation, recovery, aob, install):
     app.include_router(module.router)
 
 

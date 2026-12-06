@@ -1,6 +1,8 @@
 #ifndef COMPANION_PROTOCOL_H
 #define COMPANION_PROTOCOL_H
 
+#include "prx.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -34,6 +36,7 @@ typedef struct {
 } RestoreJob;
 
 int protocol_private_http(const char *url);
+int protocol_parse_client_release(const char *json, ClientRelease *release);
 int protocol_parse_restore(const char *json, RestoreJob *job);
 int protocol_token_valid(const char *token);
 int protocol_profiles_json(char *out, size_t capacity, const ConsoleProfile *profiles, size_t count);

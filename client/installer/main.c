@@ -11,6 +11,7 @@
 
 #define ROOT "/data/cloud_companion"
 #define CONFIG ROOT "/config.ini"
+#define PLUGINS_DIR "/data/GoldHEN/plugins"
 #define PLUGINS "/data/GoldHEN/plugins.ini"
 
 extern const unsigned char companion_prx[];
@@ -120,10 +121,15 @@ int main(void)
         failure = "Cloud Companion: could not create /data/cloud_companion";
     else if (install_config())
         failure = "Cloud Companion: could not prepare config.ini";
+    else if (mkdir(PLUGINS_DIR, 0755) && errno != EEXIST)
+        failure = "Cloud Companion: could not create GoldHEN plugin directory";
     else if (install_prx())
         failure = "Cloud Companion: could not write the PRX";
     else if (register_prx())
         failure = "Cloud Companion: could not update GoldHEN plugins.ini";
+
+    if (!failure && unlink(LEGACY_INSTALLER_PRX) && errno != ENOENT)
+        failure = "Cloud Companion installed, but legacy PRX could not be removed";
 
     platform_notify(failure ? failure : "Cloud Companion installed. Open a game to pair.");
     return failure != NULL;

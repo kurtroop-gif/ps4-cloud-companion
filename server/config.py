@@ -33,6 +33,7 @@ class Settings:
     dashboard_base_url: str = DEFAULT_PUBLIC_BASE_URL
     admin_ids: frozenset[int] = frozenset()
     admin_contact: str = ""
+    installer_pkg_url: str = ""
     title_regions_url: str = ""
     cheats_url: str = ""
     allow_http_restore: bool = False
@@ -58,6 +59,7 @@ class Settings:
                                 or DEFAULT_PUBLIC_BASE_URL).rstrip("/"),
             admin_ids=frozenset(int(item.strip()) for item in os.getenv("ADMIN_TELEGRAM_IDS", os.getenv("TELEGRAM_ADMIN_IDS", "")).split(",")
                                 if item.strip()),
+            installer_pkg_url=os.getenv("INSTALLER_PKG_URL", "").strip(),
             admin_contact=" ".join(os.getenv("ADMIN_CONTACT", "").split())[:80],
             title_regions_url=os.getenv("TITLE_REGIONS_URL", "").strip(),
             cheats_url=os.getenv("CHEATS_URL", "").strip(),

@@ -343,3 +343,14 @@ int protocol_parse_upload(const char *json, UploadResult *result)
     *result = parsed;
     return 0;
 }
+
+int protocol_parse_client_release(const char *json, ClientRelease *release)
+{
+    JsonObject object;
+    if (parse_object(&object, json)
+        || get_string(&object, "latest_prx_version", release->version, sizeof(release->version))
+        || get_string(&object, "latest_prx_sha256", release->sha256, sizeof(release->sha256))
+        || !prx_digest_valid(release->sha256))
+        return -1;
+    return 0;
+}

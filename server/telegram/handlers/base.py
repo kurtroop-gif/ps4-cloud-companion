@@ -13,6 +13,7 @@ from aiogram.types import (
 )
 
 from server.security import CODE_PATTERN
+from server.services.client_releases import installer_url
 from server.services.plans import plan_status
 from server.services.recovery import RECOVERY_KIT
 from server.services.stars import offers
@@ -33,7 +34,10 @@ def build_base_router(state):
     @router.message(Command("help"))
     async def welcome(message: Message):
         status = await plan_status(state, message.from_user.id)
-        installer = escape(state.settings.dashboard_base_url + "/install")
+        url = installer_url(state, absolute=True)
+        installer = f'<a href="{escape(url)}">Скачайте PKG</a>' if url else (
+            f'<a href="{escape(state.settings.dashboard_base_url + "/install")}">Скачайте PKG</a>'
+        )
         await message.answer(
             "<b>Cloud Companion для PS4</b>\n"
             "Фоновые облачные бэкапы с E2E-шифрованием AES-256-CTR. "
@@ -43,8 +47,7 @@ def build_base_router(state):
             'Исходный код</a> · <a href="https://github.com/kurtroop-gif/ps4-cloud-companion/releases">'
             "Релизы на GitHub</a>\n\n"
             "<b>Как начать</b>\n"
-            f'1. Откройте <a href="{installer}">страницу установки</a> в браузере PS4. '
-            "Скачайте PKG и установите его с USB через GoldHEN Package Installer.\n"
+            f"1. {installer} и установите его с USB через GoldHEN Package Installer.\n"
             "2. Запустите установщик, затем игру. Отправьте сюда шестизначный код с экрана PS4.\n"
             "3. Откройте /recovery и сохраните резервную копию ключа.\n\n"
             "<b>Команды</b>\n"
